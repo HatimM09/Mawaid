@@ -73,13 +73,15 @@ export function downloadPayslipPdf({ payment, memberName, thaliNumber, payeeUpi,
   y += 84
 
   // ── Detail rows ──
+  const verifiedBy = payment?.verified_by || (String(payment?.note || '').includes('Mulla Murtaza') ? 'Mulla Murtaza Mohammadhussain Hamid' : null)
   const rows = [
     ['Member', memberName || payment?.user_name || '—'],
     ['Thali Number', thaliNumber ? '#' + thaliNumber : '—'],
     ['Date & Time', fmtDateTime(payment?.created_at)],
     ['Paid To (UPI)', (payeeName ? payeeName + ' · ' : '') + (payeeUpi || payment?.upi_id || '—')],
+    ['Mode of Transfer', payment?.payment_method || 'UPI Pay'],
     ['UTR / Reference', payment?.transaction_ref || '—'],
-    ['Payment Mode', payment?.payment_method || 'UPI'],
+    ...(verifiedBy ? [['Marked Paid By', verifiedBy]] : []),
     ['Remark', payment?.note || '—'],
   ]
   doc.setFontSize(10)

@@ -79,10 +79,9 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
   // ── Multiple Selection State (Manager) ──
   const [selectedUserIds, setSelectedUserIds] = useState(new Set())
   const [bulkProcessing, setBulkProcessing] = useState(false)
-  const [bulkAmount, setBulkAmount] = useState(String(defaultDue || 1500))
+  const [transferMode, setTransferMode] = useState('UPI Pay')
 
-  // ── Per-Member Row Custom Payment Amount State (Manager) ──
-  const [rowAmounts, setRowAmounts] = useState({})
+  // ── Member Due Edit State (Manager) ──
   const [dueInput, setDueInput] = useState(String(defaultDue || 1500))
   const [savingDue, setSavingDue] = useState(false)
   const [editingDueMember, setEditingDueMember] = useState(null)
@@ -304,24 +303,6 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
 
   // Tamper-proof locked due amount for user: either remaining balance or full monthly due
   const lockedDueAmount = currentBalance > 0 ? currentBalance : effectiveMonthlyDue
-
-  // Helpers: per-member row custom amount in Manager portal
-  const getMemberRowAmount = useCallback((member) => {
-    if (rowAmounts[member.user_id] !== undefined) {
-      return rowAmounts[member.user_id]
-    }
-    if (member.currentMonthPayment?.amount && Number(member.currentMonthPayment.amount) > 0) {
-      return String(member.currentMonthPayment.amount)
-    }
-    const due = (member.custom_due_amount && Number(member.custom_due_amount) > 0)
-      ? Number(member.custom_due_amount)
-      : (member.memberDue || defaultDue)
-    return String(due || 1500)
-  }, [rowAmounts, defaultDue])
-
-  const setMemberRowAmount = useCallback((userId, val) => {
-    setRowAmounts(prev => ({ ...prev, [userId]: val }))
-  }, [])
 
   // ── Save Global Monthly Thali Due Rate (Manager) ──
   const handleSaveDueRate = async () => {
@@ -809,18 +790,42 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
     })
   }
 
+  // ── Helper: Notify User when Marked Paid by Management ──
+  const notifyUserPaymentMarkedPaid = useCallback(async (member, amt, modeLabel) => {
+    if (!member?.user_id) return
+    const markedByName = userProfile?.name || 'Mulla Murtaza Mohammadhussain Hamid'
+    try {
+      await supabase.functions.invoke('send-push', {
+        body: {
+          title: '✅ Payment Receipt Ready',
+          body: `Your ${currentMonthLabel} contribution of ₹${formatInr(amt)} (${modeLabel}) has been marked paid by ${markedByName}. Tap to view & download your receipt.`,
+          target_type: 'specific',
+          user_id: member.user_id,
+          notify_in_app: true,
+          type: 'payment_receipt',
+          sender_name: markedByName,
+          url: '/'
+        }
+      })
+    } catch (err) {
+      console.warn('[notifyUserPaymentMarkedPaid] error:', err)
+    }
+  }, [currentMonthLabel, userProfile?.name])
+
   // ── Bulk Mark as CASH ──
   const handleBulkMarkCash = async () => {
     if (selectedUserIds.size === 0) return
     const count = selectedUserIds.size
-    const amt = parseFloat(bulkAmount) || defaultDue
-    if (!window.confirm(`Mark ${count} selected members as PAID by CASH (₹${formatInr(amt)} each = ₹${formatInr(count * amt)})?`)) return
+    const selectedMembers = allUsers.filter(u => selectedUserIds.has(u.user_id))
+    const getFixedAmt = (u) => (u.custom_due_amount && Number(u.custom_due_amount) > 0) ? Number(u.custom_due_amount) : defaultDue
+    const totalAmt = selectedMembers.reduce((sum, u) => sum + getFixedAmt(u), 0)
+    if (!window.confirm(`Mark ${count} selected members as PAID by CASH (Total ₹${formatInr(totalAmt)})?`)) return
 
     setBulkProcessing(true)
     try {
-      const selectedMembers = allUsers.filter(u => selectedUserIds.has(u.user_id))
       const nowIso = new Date().toISOString()
       const targetIds = Array.from(selectedUserIds)
+      const markedByName = userProfile?.name || 'Mulla Murtaza Mohammadhussain Hamid'
 
       // Clean up previous records for this month for these users to prevent duplicate rows
       const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString()
@@ -835,21 +840,22 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
         user_name: u.name || 'Member',
         user_email: u.email || '',
         thali_number: u.thali_number ? String(u.thali_number) : '',
-        amount: amt,
+        amount: getFixedAmt(u),
         currency: 'INR',
         status: 'verified',
         transaction_ref: 'CASH',
         upi_id: configuredUpiId,
         payee_name: payeeName,
         payment_method: 'Cash',
-        note: `${paymentTitle} - Cash Payment`,
+        note: `${paymentTitle} - Cash Payment · Marked Paid by ${markedByName}`,
         created_at: nowIso
       }))
 
       const { data, error } = await supabase.from('user_payments').insert(records).select()
       if (error) throw error
 
-      toast.success(`Successfully marked ${count} members as PAID by Cash (₹${formatInr(amt)} each)!`)
+      selectedMembers.forEach(u => { notifyUserPaymentMarkedPaid(u, getFixedAmt(u), 'Cash') })
+      toast.success(`Successfully marked ${count} members as PAID by Cash!`)
       setSelectedUserIds(new Set())
       // Immediately reflect in state: replace any month payments for these targets
       setAllPayments(prev => [
@@ -864,18 +870,21 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
     }
   }
 
-  // ── Bulk Mark as PAID (UPI / Online) ──
+  // ── Bulk Mark as PAID (Selected Mode of Transfer) ──
   const handleBulkMarkPaid = async () => {
     if (selectedUserIds.size === 0) return
     const count = selectedUserIds.size
-    const amt = parseFloat(bulkAmount) || defaultDue
-    if (!window.confirm(`Mark ${count} selected members as VERIFIED PAID via UPI (₹${formatInr(amt)} each = ₹${formatInr(count * amt)})?`)) return
+    const selectedMembers = allUsers.filter(u => selectedUserIds.has(u.user_id))
+    const getFixedAmt = (u) => (u.custom_due_amount && Number(u.custom_due_amount) > 0) ? Number(u.custom_due_amount) : defaultDue
+    const totalAmt = selectedMembers.reduce((sum, u) => sum + getFixedAmt(u), 0)
+    const modeLabel = transferMode || 'UPI Pay'
+    if (!window.confirm(`Mark ${count} selected members as VERIFIED PAID via ${modeLabel} (Total ₹${formatInr(totalAmt)})?`)) return
 
     setBulkProcessing(true)
     try {
-      const selectedMembers = allUsers.filter(u => selectedUserIds.has(u.user_id))
       const nowIso = new Date().toISOString()
       const targetIds = Array.from(selectedUserIds)
+      const markedByName = userProfile?.name || 'Mulla Murtaza Mohammadhussain Hamid'
 
       const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString()
       await supabase
@@ -889,21 +898,22 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
         user_name: u.name || 'Member',
         user_email: u.email || '',
         thali_number: u.thali_number ? String(u.thali_number) : '',
-        amount: amt,
+        amount: getFixedAmt(u),
         currency: 'INR',
         status: 'verified',
-        transaction_ref: 'VERIFIED_BY_ADMIN',
+        transaction_ref: modeLabel === 'Cash' ? 'CASH' : 'VERIFIED_BY_ADMIN',
         upi_id: configuredUpiId,
         payee_name: payeeName,
-        payment_method: 'UPI Pay',
-        note: `${paymentTitle} - Verified Online`,
+        payment_method: modeLabel,
+        note: `${paymentTitle} - ${modeLabel} · Marked Paid by ${markedByName}`,
         created_at: nowIso
       }))
 
       const { data, error } = await supabase.from('user_payments').insert(records).select()
       if (error) throw error
 
-      toast.success(`Successfully marked ${count} members as VERIFIED PAID (₹${formatInr(amt)} each)!`)
+      selectedMembers.forEach(u => { notifyUserPaymentMarkedPaid(u, getFixedAmt(u), modeLabel) })
+      toast.success(`Successfully marked ${count} members as VERIFIED PAID (${modeLabel})!`)
       setSelectedUserIds(new Set())
       setAllPayments(prev => [
         ...(data || []),
@@ -951,11 +961,11 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
   const handleSingleMarkCash = async (member, customAmt) => {
     try {
       const nowIso = new Date().toISOString()
-      const enteredVal = customAmt !== undefined ? customAmt : rowAmounts[member.user_id]
-      const enteredAmt = parseFloat(enteredVal)
-      const amt = !isNaN(enteredAmt) && enteredAmt > 0
-        ? enteredAmt
-        : (member.currentMonthPayment?.amount ? parseFloat(member.currentMonthPayment.amount) : defaultDue)
+      const fixedMemberDue = (member.custom_due_amount && Number(member.custom_due_amount) > 0) ? Number(member.custom_due_amount) : defaultDue
+      const amt = customAmt !== undefined && Number(customAmt) > 0
+        ? Number(customAmt)
+        : (member.currentMonthPayment?.amount ? parseFloat(member.currentMonthPayment.amount) : fixedMemberDue)
+      const markedByName = userProfile?.name || 'Mulla Murtaza Mohammadhussain Hamid'
 
       let updatedData = null
 
@@ -968,7 +978,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
             status: 'verified',
             payment_method: 'Cash',
             transaction_ref: 'CASH',
-            note: `${paymentTitle} - Cash Payment`,
+            note: `${paymentTitle} - Cash Payment · Marked Paid by ${markedByName}`,
             updated_at: nowIso
           })
           .eq('id', member.currentMonthPayment.id)
@@ -991,7 +1001,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
           upi_id: configuredUpiId,
           payee_name: payeeName,
           payment_method: 'Cash',
-          note: `${paymentTitle} - Cash Payment`,
+          note: `${paymentTitle} - Cash Payment · Marked Paid by ${markedByName}`,
           created_at: nowIso
         }
 
@@ -1005,6 +1015,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
         setMyPayments(prev => [updatedData, ...prev.filter(p => p.id !== updatedData.id)])
       }
 
+      notifyUserPaymentMarkedPaid(member, amt, 'Cash')
       toast.success(`Marked ${member.name} as Paid by Cash (₹${formatInr(amt)})!`)
     } catch (err) {
       console.error('[handleSingleMarkCash] error:', err)
@@ -1012,27 +1023,32 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
     }
   }
 
-  // ── Single Row Action: Mark as Paid (Verify UPI) ──
+  // ── Single Row Action: Mark as Paid (Selected Mode of Transfer) ──
   const handleSingleMarkPaid = async (member, customAmt) => {
     try {
       const nowIso = new Date().toISOString()
-      const enteredVal = customAmt !== undefined ? customAmt : rowAmounts[member.user_id]
-      const enteredAmt = parseFloat(enteredVal)
-      const amt = !isNaN(enteredAmt) && enteredAmt > 0
-        ? enteredAmt
-        : (member.currentMonthPayment?.amount ? parseFloat(member.currentMonthPayment.amount) : defaultDue)
+      const fixedMemberDue = (member.custom_due_amount && Number(member.custom_due_amount) > 0) ? Number(member.custom_due_amount) : defaultDue
+      const amt = customAmt !== undefined && Number(customAmt) > 0
+        ? Number(customAmt)
+        : (member.currentMonthPayment?.amount ? parseFloat(member.currentMonthPayment.amount) : fixedMemberDue)
+      const modeLabel = transferMode || 'UPI Pay'
+      const markedByName = userProfile?.name || 'Mulla Murtaza Mohammadhussain Hamid'
 
       let updatedData = null
 
       if (member.currentMonthPayment?.id) {
-        // Update existing month payment to verified UPI
+        // Update existing month payment to verified
+        const nextMethod = member.currentMonthPayment.payment_method === 'Cash'
+          ? modeLabel
+          : (member.currentMonthPayment.payment_method || modeLabel)
         const res = await supabase
           .from('user_payments')
           .update({
             amount: amt,
             status: 'verified',
-            payment_method: member.currentMonthPayment.payment_method === 'Cash' ? 'UPI Pay' : (member.currentMonthPayment.payment_method || 'UPI Pay'),
+            payment_method: nextMethod,
             transaction_ref: member.currentMonthPayment.transaction_ref === 'CASH' ? 'VERIFIED_BY_ADMIN' : (member.currentMonthPayment.transaction_ref || 'VERIFIED_BY_ADMIN'),
+            note: `${paymentTitle} - ${nextMethod} · Marked Paid by ${markedByName}`,
             updated_at: nowIso
           })
           .eq('id', member.currentMonthPayment.id)
@@ -1042,7 +1058,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
         updatedData = res.data
         setAllPayments(prev => prev.map(p => p.id === member.currentMonthPayment.id ? updatedData : p))
       } else {
-        // Insert new verified UPI record
+        // Insert new verified record
         const payload = {
           user_id: member.user_id,
           user_name: member.name || 'Member',
@@ -1051,11 +1067,11 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
           amount: amt,
           currency: 'INR',
           status: 'verified',
-          transaction_ref: 'VERIFIED_BY_ADMIN',
+          transaction_ref: modeLabel === 'Cash' ? 'CASH' : 'VERIFIED_BY_ADMIN',
           upi_id: configuredUpiId,
           payee_name: payeeName,
-          payment_method: 'UPI Pay',
-          note: `${paymentTitle} - Verified Online`,
+          payment_method: modeLabel,
+          note: `${paymentTitle} - ${modeLabel} · Marked Paid by ${markedByName}`,
           created_at: nowIso
         }
 
@@ -1069,7 +1085,8 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
         setMyPayments(prev => [updatedData, ...prev.filter(p => p.id !== updatedData.id)])
       }
 
-      toast.success(`Marked ${member.name} as Verified Paid (₹${formatInr(amt)})!`)
+      notifyUserPaymentMarkedPaid(member, amt, updatedData?.payment_method || modeLabel)
+      toast.success(`Marked ${member.name} as Verified Paid via ${updatedData?.payment_method || modeLabel} (₹${formatInr(amt)})!`)
     } catch (err) {
       console.error('[handleSingleMarkPaid] error:', err)
       toast.error('Failed to mark as Paid')
@@ -1111,7 +1128,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
 
       if (error) throw error
 
-      toast.success(nextVal ? `${member.name} marked as Forfeited / Exempt` : `${member.name} restored to active dues`)
+      toast.success(nextVal ? `${member.name} marked as N/A` : `${member.name} restored to active dues`)
       setAllUsers(prev => prev.map(u => u.user_id === member.user_id ? { ...u, payment_exempt: nextVal } : u))
     } catch (err) {
       console.error('Forfeit error:', err)
@@ -1642,7 +1659,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                 { id: 'cash', label: `💵 Cash (${managerMetrics.cashCount})` },
                 { id: 'paid', label: `Paid (${managerMetrics.paidCount})` },
                 { id: 'submitted', label: `Review (${managerMetrics.submittedCount})` },
-                { id: 'forfeit', label: `Exempt (${managerMetrics.forfeitCount})` }
+                { id: 'forfeit', label: `N/A (${managerMetrics.forfeitCount})` }
               ].map(f => (
                 <button
                   key={f.id}
@@ -1680,9 +1697,26 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
 
             {selectedUserIds.size > 0 && (
               <span style={{ fontSize: 12, fontWeight: 800, color: t.accent }}>
-                {selectedUserIds.size} selected (₹{formatInr(selectedUserIds.size * (parseFloat(bulkAmount) || defaultDue))})
+                {selectedUserIds.size} selected
               </span>
             )}
+
+            <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: t.textSub }}>Transfer Mode:</span>
+              <select
+                value={transferMode}
+                onChange={(e) => setTransferMode(e.target.value)}
+                style={{
+                  background: t.inputBg, border: `1px solid ${t.border}`, borderRadius: 8,
+                  padding: '4px 8px', color: t.text, fontSize: 11.5, fontWeight: 700, outline: 'none', cursor: 'pointer'
+                }}
+              >
+                <option value="UPI Pay">UPI Pay</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Cheque">Cheque</option>
+                <option value="Cash">Cash</option>
+              </select>
+            </div>
           </div>
 
           {/* ── STICKY BULK ACTIONS BAR (When 1+ items selected) ── */}
@@ -1703,27 +1737,9 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                   {selectedUserIds.size} SELECTED
                 </span>
 
-                {/* Bulk Amount Input */}
-                <div style={{
-                  display: 'flex', alignItems: 'center', gap: 3,
-                  background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.2)',
-                  borderRadius: 8, padding: '3px 6px'
-                }} title="Amount per member for bulk action">
-                  <span style={{ fontSize: 11, fontWeight: 800, color: t.accent }}>₹</span>
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    value={bulkAmount}
-                    onChange={(e) => setBulkAmount(e.target.value)}
-                    style={{
-                      width: 58, background: 'transparent', border: 'none',
-                      color: '#fff', fontSize: 12, fontWeight: 800, outline: 'none'
-                    }}
-                    placeholder={String(defaultDue)}
-                  />
-                  <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.6)' }}>each</span>
-                </div>
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.75)' }}>
+                  Fixed Member Dues
+                </span>
 
                 <button
                   onClick={() => setSelectedUserIds(new Set())}
@@ -1746,7 +1762,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                   }}
                 >
                   <Banknote size={14} />
-                  <span>Mark CASH (₹{formatInr(parseFloat(bulkAmount) || defaultDue)})</span>
+                  <span>Mark CASH</span>
                 </button>
 
                 <button
@@ -1760,7 +1776,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                   }}
                 >
                   <CheckCircle2 size={14} />
-                  <span>Mark PAID (UPI)</span>
+                  <span>Mark PAID ({transferMode})</span>
                 </button>
 
                 <button
@@ -1917,7 +1933,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                             color: '#94a3b8', border: '1px solid rgba(148, 163, 184, 0.35)',
                             display: 'flex', alignItems: 'center', gap: 4
                           }}>
-                            <UserX size={11} /> Exempt
+                            <UserX size={11} /> N/A
                           </span>
                         )}
                       </div>
@@ -1997,7 +2013,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                             {member.currentMonthPayment.transaction_ref && member.currentMonthPayment.transaction_ref !== 'CASH' && ` (Ref: ${member.currentMonthPayment.transaction_ref})`}
                           </span>
                         ) : isForfeit ? (
-                          <span style={{ color: '#94a3b8' }}>Exempt from payment</span>
+                          <span style={{ color: '#94a3b8' }}>N/A</span>
                         ) : (
                           <span style={{ color: '#f87171' }}>Pending ₹{formatInr(memberDueAmt)} for {currentMonthLabel}</span>
                         )}
@@ -2005,28 +2021,16 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
 
                       {/* Action Button Strip */}
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                        {/* Inline Payment Amount Input */}
+                        {/* Fixed Member Amount Badge */}
                         <div
                           style={{
                             display: 'flex', alignItems: 'center', background: t.inputBg,
                             border: `1.5px solid ${t.border}`, borderRadius: 8,
-                            padding: '2px 6px', gap: 2, height: 28, boxSizing: 'border-box'
+                            padding: '2px 8px', gap: 3, height: 28, boxSizing: 'border-box'
                           }}
-                          title="Payment amount to record for this member"
+                          title="Fixed monthly amount for this member"
                         >
-                          <span style={{ fontSize: 11, fontWeight: 800, color: t.accent }}>₹</span>
-                          <input
-                            type="number"
-                            min="1"
-                            step="any"
-                            value={getMemberRowAmount(member)}
-                            onChange={(e) => setMemberRowAmount(member.user_id, e.target.value)}
-                            style={{
-                              width: 55, background: 'transparent', border: 'none',
-                              color: t.text, fontSize: 12, fontWeight: 800, outline: 'none'
-                            }}
-                            placeholder={String(memberDueAmt)}
-                          />
+                          <span style={{ fontSize: 11, fontWeight: 800, color: t.accent }}>₹{formatInr(memberDueAmt)}</span>
                         </div>
 
                         {/* 1. Quick CASH Button */}
@@ -2075,7 +2079,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                           </button>
                         )}
 
-                        {/* 4. Forfeit / Exempt Toggle */}
+                        {/* 4. N/A Toggle */}
                         <button
                           onClick={() => handleToggleForfeit(member)}
                           style={{
@@ -2083,9 +2087,9 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                             borderRadius: 8, padding: '5px 7px', color: isForfeit ? '#34d399' : '#94a3b8',
                             fontSize: 11, fontWeight: 700, cursor: 'pointer', height: 28
                           }}
-                          title={isForfeit ? "Restore active dues" : "Mark exempt from payments"}
+                          title={isForfeit ? "Restore active dues" : "Mark as N/A (no dues)"}
                         >
-                          {isForfeit ? 'Un-Forfeit' : 'Exempt'}
+                          {isForfeit ? 'Restore Dues' : 'N/A'}
                         </button>
 
                         {/* 5. WhatsApp Reminder */}
@@ -2162,7 +2166,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                   )}
                   {userProfile?.payment_exempt && (
                     <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 7px', borderRadius: 8, background: 'rgba(148,163,184,0.15)', color: '#94a3b8' }}>
-                      Exempt
+                      N/A
                     </span>
                   )}
                 </div>
@@ -2838,9 +2842,17 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, color: t.textSub }}>Method</span>
+                <span style={{ fontSize: 12, color: t.textSub }}>Mode of Transfer</span>
                 <span style={{ fontSize: 12, fontWeight: 700, color: t.text }}>{selectedReceipt.payment_method || 'UPI Pay'}</span>
               </div>
+              {(selectedReceipt.verified_by || String(selectedReceipt.note || '').includes('Mulla Murtaza') || selectedReceipt.transaction_ref === 'CASH' || selectedReceipt.transaction_ref === 'VERIFIED_BY_ADMIN') && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, color: t.textSub }}>Marked Paid By</span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: t.accent, textAlign: 'right' }}>
+                    {selectedReceipt.verified_by || 'Mulla Murtaza Mohammadhussain Hamid'}
+                  </span>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                 <span style={{ fontSize: 12, color: t.textSub }}>Date</span>
                 <span style={{ fontSize: 12, color: t.text }}>{new Date(selectedReceipt.created_at).toLocaleString('en-GB')}</span>

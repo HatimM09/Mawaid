@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { ScanLine, SunMedium, MoonStar, Clock, ChevronRight, UtensilsCrossed, Star, Check, ClipboardCheck, CreditCard, ArrowUpRight } from 'lucide-react'
+import { ScanLine, SunMedium, MoonStar, Clock, ChevronRight, UtensilsCrossed, Star, Check, ClipboardCheck, CreditCard, ArrowUpRight, Receipt, Download, X, ShieldCheck } from 'lucide-react'
 import { QRCodeCanvas } from 'qrcode.react'
 import { supabase } from '../../lib/firebaseClient'
+import { downloadPayslipPdf } from '../../lib/payslipPdf'
 import { useWeeklyMenu } from '../../common/useWeeklyMenu'
 import { useAuth, useTheme } from '../../admin/context'
 import DailyEditCard, { getCardMealInfo } from '../../components/DailyEditCard'
@@ -30,7 +31,16 @@ export default function HomePage({ appSettings = {}, onGoToPayments }) {
   })
   const [statsLoading, setStatsLoading] = useState(() => !profileData?.name)
   const [weeklySurveySubmitted, setWeeklySurveySubmitted] = useState(false)
+  const [currentMonthPayment, setCurrentMonthPayment] = useState(null)
+  const [showHomeReceiptModal, setShowHomeReceiptModal] = useState(false)
   const todayKey = getTodayKey()
+
+  const effectiveDue = useMemo(() => {
+    if (profileData?.custom_due_amount && Number(profileData.custom_due_amount) > 0) {
+      return Number(profileData.custom_due_amount)
+    }
+    return Number(appSettings.default_payment_due || 1500)
+  }, [profileData?.custom_due_amount, appSettings.default_payment_due])
 
   // Dues / Payment Display Condition:
   // Must be strictly hidden when payment_enabled is 'false', false, '0', 'off', or when member is exempt
@@ -146,19 +156,24 @@ export default function HomePage({ appSettings = {}, onGoToPayments }) {
     try {
       const weekId = getSurveyTargetWeek(appSettings)
       const calWeek = getCalendarWeekDate()
-      const [{ data: profile }, { data: existingFb }, surveyData] = await Promise.all([
+      const now = new Date()
+      const monthStartIso = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
+      const [{ data: profile }, { data: existingFb }, surveyData, { data: latestPayment }] = await Promise.all([
         supabase.from('user_stats').select('*').eq('user_id', user.id).maybeSingle(),
         // Feedback renews weekly: scope to this week's rows only
         supabase.from('daily_feedback').select('*').eq('user_id', user.id).eq('day', todayKey).eq('week_id', calWeek).maybeSingle(),
         // Survey responses now live in survey_day_responses (merged flat shape)
         fetchUserSurveyRow(user.id, weekId).then(r => r.data),
+        supabase.from('user_payments').select('*').eq('user_id', user.id).gte('created_at', monthStartIso).order('created_at', { ascending: false }).limit(1).maybeSingle(),
       ])
+      setCurrentMonthPayment(latestPayment || null)
       if (profile) {
         const updated = {
           name: profile.name || '',
           thali_number: profile.thali_number || '',
           avatar_url: profile.avatar_url || '',
-          payment_exempt: Boolean(profile.payment_exempt)
+          payment_exempt: Boolean(profile.payment_exempt),
+          custom_due_amount: profile.custom_due_amount || null
         }
         setProfileData(updated)
         try { localStorage.setItem(`almawaid_user_profile_${user?.id || 'anon'}`, JSON.stringify(updated)) } catch { /* ignore */ }
@@ -190,6 +205,7 @@ export default function HomePage({ appSettings = {}, onGoToPayments }) {
     if (!user?.id) return
     const ch = supabase.channel('home-survey-status')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'survey_day_responses', filter: `user_id=eq.${user.id}` }, () => loadData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_payments', filter: `user_id=eq.${user.id}` }, () => loadData())
       .subscribe()
     return () => supabase.removeChannel(ch)
   }, [user?.id, loadData])
@@ -335,8 +351,115 @@ export default function HomePage({ appSettings = {}, onGoToPayments }) {
         />
       )}
 
-      {/* Payment Due Quick Action Card — Completely removed when Display is OFF or user is exempt */}
-      {isPaymentDisplayActive && (
+      {/* Home Payment Receipt Card (shown to all users once marked paid / verified for this month) */}
+      {!profileData?.payment_exempt && currentMonthPayment?.status === 'verified' ? (() => {
+        const payMonthLabel = new Date(currentMonthPayment.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+        const markedBy = currentMonthPayment.verified_by ||
+          (String(currentMonthPayment.note || '').includes('Mulla Murtaza') ||
+           currentMonthPayment.transaction_ref === 'CASH' ||
+           currentMonthPayment.transaction_ref === 'VERIFIED_BY_ADMIN'
+            ? 'Mulla Murtaza Mohammadhussain Hamid'
+            : null)
+        return (
+          <div
+            style={{
+              margin: '0 0 16px',
+              padding: '15px 16px',
+              borderRadius: 18,
+              background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(197, 160, 89, 0.08) 100%)',
+              border: `1.5px solid rgba(16, 185, 129, 0.45)`,
+              boxShadow: '0 8px 24px rgba(0,0,0,0.16)',
+              boxSizing: 'border-box'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <div style={{
+                  width: 38, height: 38, borderRadius: 12,
+                  background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  flexShrink: 0, boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)'
+                }}>
+                  <ShieldCheck size={19} color="#ffffff" />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#34d399' }}>
+                    Payment Receipt · {payMonthLabel}
+                  </div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: t.text, marginTop: 1 }}>
+                    ₹{Number(currentMonthPayment.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+              </div>
+              <span style={{
+                fontSize: 10, fontWeight: 800, textTransform: 'uppercase',
+                padding: '4px 9px', borderRadius: 999,
+                background: 'rgba(16, 185, 129, 0.18)', color: '#34d399',
+                border: '1px solid rgba(16, 185, 129, 0.4)', flexShrink: 0
+              }}>
+                Verified Paid
+              </span>
+            </div>
+
+            <div style={{
+              background: 'rgba(0,0,0,0.16)', borderRadius: 12, padding: '9px 12px',
+              display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, marginBottom: 12
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ color: t.textSub }}>Mode of Transfer</span>
+                <span style={{ fontWeight: 700, color: t.text }}>{currentMonthPayment.payment_method || 'UPI Pay'}</span>
+              </div>
+              {markedBy && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: t.textSub }}>Marked Paid By</span>
+                  <span style={{ fontWeight: 700, color: t.accent, textAlign: 'right' }}>{markedBy}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ color: t.textSub }}>Date &amp; Ref</span>
+                <span style={{ color: t.text, fontWeight: 600 }}>
+                  {new Date(currentMonthPayment.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  {currentMonthPayment.transaction_ref ? ` · ${currentMonthPayment.transaction_ref}` : ''}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={() => setShowHomeReceiptModal(true)}
+                style={{
+                  flex: 1, padding: '9px 12px', borderRadius: 11,
+                  border: `1px solid ${t.accentBorder}`, background: t.accentBg,
+                  color: t.accent, fontSize: 12, fontWeight: 800, cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
+                }}
+              >
+                <Receipt size={14} />
+                <span>View Receipt</span>
+              </button>
+              <button
+                onClick={() => downloadPayslipPdf({
+                  payment: { ...currentMonthPayment, verified_by: markedBy || currentMonthPayment.verified_by },
+                  memberName: profileData?.name || currentMonthPayment.user_name,
+                  thaliNumber: profileData?.thali_number || currentMonthPayment.thali_number,
+                  payeeUpi: currentMonthPayment.upi_id || appSettings.upi_id || '',
+                  payeeName: currentMonthPayment.payee_name || appSettings.upi_payee_name || 'Al-Mawaid',
+                  monthLabel: payMonthLabel
+                })}
+                style={{
+                  flex: 1.2, padding: '9px 12px', borderRadius: 11, border: 'none',
+                  background: 'linear-gradient(135deg, #B8860B, #D4AF37)', color: '#000',
+                  fontSize: 12, fontWeight: 900, cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
+                }}
+              >
+                <Download size={14} />
+                <span>Download PDF</span>
+              </button>
+            </div>
+          </div>
+        )
+      })() : isPaymentDisplayActive && (
         <div
           style={{
             margin: '0 0 16px',
@@ -371,7 +494,7 @@ export default function HomePage({ appSettings = {}, onGoToPayments }) {
                 {appSettings.payment_title || 'Monthly Contribution'}
               </div>
               <div style={{ fontSize: 14, fontWeight: 700, color: t.text, display: 'flex', alignItems: 'center', gap: 6, marginTop: 1 }}>
-                <span>Due: ₹{Number(appSettings.default_payment_due || 1500).toLocaleString('en-IN')}</span>
+                <span>Due: ₹{effectiveDue.toLocaleString('en-IN')}</span>
               </div>
             </div>
           </div>
@@ -400,6 +523,108 @@ export default function HomePage({ appSettings = {}, onGoToPayments }) {
           </div>
         </div>
       )}
+
+      {/* Home Digital Receipt Slip Modal */}
+      {showHomeReceiptModal && currentMonthPayment && (() => {
+        const payMonthLabel = new Date(currentMonthPayment.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+        const markedBy = currentMonthPayment.verified_by ||
+          (String(currentMonthPayment.note || '').includes('Mulla Murtaza') ||
+           currentMonthPayment.transaction_ref === 'CASH' ||
+           currentMonthPayment.transaction_ref === 'VERIFIED_BY_ADMIN'
+            ? 'Mulla Murtaza Mohammadhussain Hamid'
+            : null)
+        return (
+          <div
+            onClick={() => setShowHomeReceiptModal(false)}
+            style={{
+              position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.7)',
+              backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center'
+            }}
+          >
+            <div
+              onClick={e => e.stopPropagation()}
+              style={{
+                background: t.card, borderRadius: '24px 24px 0 0', borderTop: `2px solid ${t.accent}`,
+                maxWidth: 440, width: '100%', padding: '16px 20px calc(24px + env(safe-area-inset-bottom, 0px))',
+                boxSizing: 'border-box'
+              }}
+            >
+              <div style={{ width: 40, height: 4, borderRadius: 999, background: t.border, margin: '0 auto 14px' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: t.text, fontFamily: "'Playfair Display', serif" }}>
+                  Payment Receipt
+                </h3>
+                <button onClick={() => setShowHomeReceiptModal(false)} style={{ background: 'none', border: 'none', color: t.textSub, cursor: 'pointer' }}>
+                  <X size={20} />
+                </button>
+              </div>
+              <div style={{ background: t.inputBg, borderRadius: 14, padding: 14, border: `1px solid ${t.border}`, marginBottom: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, color: t.textSub }}>Member</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: t.text }}>{profileData?.name || currentMonthPayment.user_name || 'Member'}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, color: t.textSub }}>Amount</span>
+                  <span style={{ fontSize: 16, fontWeight: 800, color: t.accent }}>
+                    ₹{Number(currentMonthPayment.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, color: t.textSub }}>Status</span>
+                  <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: '#34d399' }}>Verified ✅</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, color: t.textSub }}>Mode of Transfer</span>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: t.text }}>{currentMonthPayment.payment_method || 'UPI Pay'}</span>
+                </div>
+                {markedBy && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <span style={{ fontSize: 12, color: t.textSub }}>Marked Paid By</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: t.accent, textAlign: 'right' }}>{markedBy}</span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, color: t.textSub }}>Date</span>
+                  <span style={{ fontSize: 12, color: t.text }}>{new Date(currentMonthPayment.created_at).toLocaleString('en-GB')}</span>
+                </div>
+                {currentMonthPayment.transaction_ref && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: 12, color: t.textSub }}>Ref / UTR</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: t.text, fontFamily: 'monospace' }}>{currentMonthPayment.transaction_ref}</span>
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  onClick={() => setShowHomeReceiptModal(false)}
+                  style={{ flex: 1, padding: '12px', borderRadius: 12, border: `1px solid ${t.border}`, background: 'transparent', color: t.textSub, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Close
+                </button>
+                <button
+                  onClick={() => downloadPayslipPdf({
+                    payment: { ...currentMonthPayment, verified_by: markedBy || currentMonthPayment.verified_by },
+                    memberName: profileData?.name || currentMonthPayment.user_name,
+                    thaliNumber: profileData?.thali_number || currentMonthPayment.thali_number,
+                    payeeUpi: currentMonthPayment.upi_id || appSettings.upi_id || '',
+                    payeeName: currentMonthPayment.payee_name || appSettings.upi_payee_name || 'Al-Mawaid',
+                    monthLabel: payMonthLabel
+                  })}
+                  style={{
+                    flex: 1.5, padding: '12px', borderRadius: 12, border: 'none',
+                    background: 'linear-gradient(135deg, #B8860B, #D4AF37)', color: '#000',
+                    fontSize: 13.5, fontWeight: 900, cursor: 'pointer', display: 'flex',
+                    alignItems: 'center', justifyContent: 'center', gap: 6
+                  }}
+                >
+                  <Download size={15} />
+                  <span>Download PDF Slip</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Time-based Daily Survey Edit button — shows during lunch/dinner edit window */}
       {currentEditableMeal && (() => {
