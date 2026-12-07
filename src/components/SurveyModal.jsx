@@ -12,6 +12,7 @@ import {
 } from '../hooks/useSurvey'
 import { submitSurveyRow, submitSurveyRows, beginSurvey } from '../lib/submitSurvey'
 import { fetchUserSurveyRow } from '../lib/surveyRows'
+import ThaliTiffin3D, { is3DTiffinEnabledForWeek } from './ThaliTiffin3D'
 
 // ── Bright survey theme (always vivid/high-contrast) ────────────────────
 // The survey is the one place every member must tap through, so it uses its
@@ -83,7 +84,7 @@ function ChoiceBtn({ selected, color, onClick, children, style: extra = {}, popK
     <button key={popKey} type="button" onClick={onClick}
       className={selected ? 'dish-pick-btn dish-pick-pop' : 'dish-pick-btn'}
       style={{
-        flex: 1, minHeight: 48, padding: '13px 8px', borderRadius: 13,
+        flex: 1, width: '100%', minWidth: 0, boxSizing: 'border-box', minHeight: 48, padding: '13px 8px', borderRadius: 13,
         border: selected ? `2px solid ${color}` : '2px solid #EADFC6',
         background: selected ? color : '#FFFFFF',
         color: selected ? '#FFFFFF' : '#6B5D43',
@@ -97,7 +98,7 @@ function ChoiceBtn({ selected, color, onClick, children, style: extra = {}, popK
   )
 }
 
-function DishRow({ dish, idx, mealType, value, onChange, T, appSettings, currentDay, snackDefaults }) {
+function DishRow({ dish, idx, mealType, value, onChange, T, appSettings, currentDay, snackDefaults, insideTiffin = false }) {
   const isRoti = isRotiItem(dish)
   const isCount = !isRoti && isCountInput(appSettings, currentDay, mealType, idx)
   const profileCount = snackDefaults?.[`dish_${idx + 1}`]
@@ -127,17 +128,28 @@ function DishRow({ dish, idx, mealType, value, onChange, T, appSettings, current
   const answered = !!summary
   const frameColor = answered ? summary.color : '#F59E0B'
 
-  const cardStyle = {
-    marginBottom: 10, padding: '13px 14px', borderRadius: 16, position: 'relative',
-    background: answered ? '#FFFFFF' : '#FFFBEB',
-    border: answered ? `2px solid ${frameColor}` : '2px dashed #F59E0B',
-    boxShadow: answered ? `0 4px 16px ${frameColor}22` : 'none',
-    transition: 'all 0.2s',
-  }
+  const cardStyle = insideTiffin
+    ? { position: 'relative' }
+    : {
+        marginBottom: 10, padding: '13px 14px', borderRadius: 16, position: 'relative',
+        background: answered ? '#FFFFFF' : '#FFFBEB',
+        border: answered ? `2px solid ${frameColor}` : '2px dashed #F59E0B',
+        boxShadow: answered ? `0 4px 16px ${frameColor}22` : 'none',
+        transition: 'all 0.2s',
+      }
   // Replay-key signature: changing selection remounts the flash + pill + pop.
   const sig = answered ? summary.label : 'pending'
-  const flash = <div key={`flash-${dish}-${sig}`} className="dish-card-flash" style={{ position: 'absolute', inset: -2, borderRadius: 17, border: `2px solid ${frameColor}`, pointerEvents: 'none' }} />
-  const titleStyle = { fontSize: 14, fontWeight: 800, color: '#3A2C14', fontFamily: DISH_FONT }
+  const flash = insideTiffin ? null : <div key={`flash-${dish}-${sig}`} className="dish-card-flash" style={{ position: 'absolute', inset: -2, borderRadius: 17, border: `2px solid ${frameColor}`, pointerEvents: 'none' }} />
+  const titleStyle = {
+    fontSize: 14,
+    fontWeight: 800,
+    color: insideTiffin ? '#FFFFFF' : '#3A2C14',
+    textShadow: insideTiffin ? '0 1px 4px rgba(0,0,0,0.8)' : 'none',
+    fontFamily: DISH_FONT,
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  }
   const pendingPill = (
     <span style={{ fontSize: 10, fontWeight: 900, padding: '4px 10px', borderRadius: 999, background: '#FEF3C7', color: '#B45309', border: '1.5px dashed #F59E0B', whiteSpace: 'nowrap', animation: 'surveyBadgePop 0.3s ease' }}>
       👆 TAP TO CHOOSE
@@ -174,7 +186,7 @@ function DishRow({ dish, idx, mealType, value, onChange, T, appSettings, current
     return (
       <div style={cardStyle}>
         {flash}
-        <div style={{ fontSize: 14, fontWeight: 800, color: '#3A2C14', marginBottom: 10, fontFamily: DISH_FONT, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ fontSize: 15, fontWeight: 800, color: insideTiffin ? '#FFFFFF' : '#3A2C14', textShadow: insideTiffin ? '0 1px 4px rgba(0,0,0,0.8)' : 'none', marginBottom: 10, fontFamily: DISH_FONT, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span>🍛 {dish}</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {answered ? donePill : pendingPill}
@@ -222,18 +234,26 @@ function DishRow({ dish, idx, mealType, value, onChange, T, appSettings, current
   return (
     <div style={cardStyle}>
       {flash}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
         <div style={titleStyle}>🍽️ {dish}</div>
         {answered ? donePill : pendingPill}
       </div>
-      <div style={{ display: 'flex', gap: 6 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 3, width: '100%' }}>
         {[0, 25, 50, 75, 100].map(pct => {
           const color = getPctColor(pct) || T.accent
           const isSel = value === pct
           return (
             <ChoiceBtn key={`pct-${dish}-${pct}`} popKey={`pct-${dish}-${pct}-${isSel ? 'on' : 'off'}`} selected={isSel} color={color}
-              onClick={() => onChange(dish, pct)} style={{ fontSize: 14, padding: '13px 2px' }}>
-              {isSel ? `✓ ${pct}%` : `${pct}%`}
+              onClick={() => onChange(dish, pct)}
+              style={{
+                minWidth: 0,
+                minHeight: 38,
+                padding: '8px 1px',
+                borderRadius: 9,
+                fontSize: 'clamp(10px, 2.8vw, 13px)',
+                whiteSpace: 'nowrap',
+              }}>
+              {`${pct}%`}
             </ChoiceBtn>
           )
         })}
@@ -818,7 +838,7 @@ export default function SurveyModal({ onClose, appSettings = {}, initialDay, ini
   return (
     <div onClick={handleClose} style={{ position:'fixed', inset:0, zIndex:10001, background:T.overlay, backdropFilter:'blur(14px)', display:'flex', alignItems:'center', justifyContent:'center', padding:'clamp(8px,2.5vw,20px)', overflowY:'auto' }}>
       <style>{SURVEY_STYLES}</style>
-      <div ref={modalScrollRef} onClick={e=>e.stopPropagation()} style={{ background:T.modalBg, borderRadius:24, padding:'clamp(14px,3vw,22px)', maxWidth:780, width:'100%', boxSizing:'border-box', border:`2px solid ${T.modalBorder}`, boxShadow:'0 30px 80px rgba(120,70,0,0.30)', position:'relative', overflowX:'hidden', overflowY:'auto', maxHeight:'calc(100dvh - 24px)', WebkitOverflowScrolling:'touch', animation:'surveyModalIn 0.35s ease-out' }}>
+      <div ref={modalScrollRef} onClick={e=>e.stopPropagation()} style={{ background:T.modalBg, borderRadius:24, padding:'clamp(10px,2.5vw,22px)', maxWidth:780, width:'100%', boxSizing:'border-box', border:`2px solid ${T.modalBorder}`, boxShadow:'0 30px 80px rgba(120,70,0,0.30)', position:'relative', overflowX:'hidden', overflowY:'auto', maxHeight:'calc(100dvh - 24px)', WebkitOverflowScrolling:'touch', animation:'surveyModalIn 0.35s ease-out' }}>
         {/* Bright rainbow ribbon — the survey sheet is always vivid */}
         <div style={{ height:6, borderRadius:999, background:'linear-gradient(90deg,#F59E0B,#16A34A,#3B82F6,#8B5CF6,#EC4899)', marginBottom:12 }} />
         {loading && (<div style={{ position:'absolute', inset:0, zIndex:999, borderRadius:24, background:T.loadingOverlay, backdropFilter:'blur(8px)', display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column', gap:12 }}><div style={{ width:40, height:40, borderRadius:'50%', border:`3px solid`, borderColor:`${T.accent} transparent ${T.accent} ${T.accent}`, animation:'spin 0.8s linear infinite' }} /><div style={{ fontSize:13, color:T.accent, fontWeight:700, fontFamily:"'DM Sans',sans-serif" }}>Saving…</div></div>)}
@@ -871,7 +891,7 @@ export default function SurveyModal({ onClose, appSettings = {}, initialDay, ini
         </div>
 
         {/* LUNCH CARD */}
-        <div style={{ marginBottom:14, padding:'16px 18px', borderRadius:20, background: lunchWantsFood===true?'#FFFBEB':'#FFFFFF', border:`2px solid ${lunchWantsFood===true?'#F59E0B': lunchWantsFood===false?T.noColor:'#F0DDAE'}`, boxShadow: lunchWantsFood===true?'0 8px 24px rgba(245,158,11,0.18)':'0 2px 8px rgba(90,70,30,0.06)', transition:'all 0.28s' }}>
+        <div style={{ marginBottom:14, padding:'clamp(12px,3vw,16px) clamp(10px,2.5vw,18px)', borderRadius:20, background: lunchWantsFood===true?'#FFFBEB':'#FFFFFF', border:`2px solid ${lunchWantsFood===true?'#F59E0B': lunchWantsFood===false?T.noColor:'#F0DDAE'}`, boxShadow: lunchWantsFood===true?'0 8px 24px rgba(245,158,11,0.18)':'0 2px 8px rgba(90,70,30,0.06)', transition:'all 0.28s' }}>
           <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:12, flexWrap:'wrap', gap:8 }}>
             <div style={{ display:'flex', alignItems:'center', gap:10 }}>
               <div style={{ width:40, height:40, borderRadius:12, background:'linear-gradient(135deg,#FBBF24,#F59E0B)', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 4px 12px rgba(245,158,11,0.35)' }}><Sun size={20} color="#fff"/></div>
@@ -901,7 +921,41 @@ export default function SurveyModal({ onClose, appSettings = {}, initialDay, ini
                   <button type="button" onClick={()=>clearAll('lunch')} style={{ minHeight:32, padding:'4px 10px', borderRadius:8, border:`1px solid ${T.border}`, background:'transparent', color:T.textSub, fontSize:11, fontWeight:700, cursor:'pointer', touchAction:'manipulation' }}>Clear</button>
                 </div>
               </div>
-              {lunchDishes.length>0 ? lunchDishes.map((dish,idx)=>(<DishRow key={`lunch-${targetWeekId}-${dish}-${idx}`} dish={dish} idx={idx} mealType="lunch" value={lunchResponses[dish]} onChange={handleLunchDish} T={T} appSettings={liveAppSettings} currentDay={currentDay} snackDefaults={snackDefaults} />)) : (
+              {lunchDishes.length>0 ? (
+                is3DTiffinEnabledForWeek(targetWeekId) ? (
+                  <ThaliTiffin3D
+                    maxWidth={440}
+                    dishes={lunchDishes.map((dish, idx) => {
+                      const isCount = isCountInput(liveAppSettings, currentDay, 'lunch', idx)
+                      const isRoti = isRotiItem(dish)
+                      const v = lunchResponses[dish]
+                      if (v == null) return { name: dish, percent: 0, picked: false }
+                      if (isRoti) return { name: dish, percent: (v === 'yes' || v === 100) ? 100 : 0, picked: true }
+                      if (isCount) {
+                        const qty = typeof v === 'object' && v?.status === 'yes' ? (v.value || 1) : 0
+                        return { name: dish, percent: qty > 0 ? 100 : 0, picked: true }
+                      }
+                      return { name: dish, percent: Number(v) || 0, picked: true }
+                    })}
+                    renderDishContent={(d, idx) => (
+                      <DishRow
+                        dish={d.name}
+                        idx={idx}
+                        mealType="lunch"
+                        value={lunchResponses[d.name]}
+                        onChange={handleLunchDish}
+                        T={T}
+                        appSettings={liveAppSettings}
+                        currentDay={currentDay}
+                        snackDefaults={snackDefaults}
+                        insideTiffin
+                      />
+                    )}
+                  />
+                ) : (
+                  lunchDishes.map((dish,idx)=>(<DishRow key={`lunch-${targetWeekId}-${dish}-${idx}`} dish={dish} idx={idx} mealType="lunch" value={lunchResponses[dish]} onChange={handleLunchDish} T={T} appSettings={liveAppSettings} currentDay={currentDay} snackDefaults={snackDefaults} />))
+                )
+              ) : (
                 <div style={{ padding:'20px 14px', textAlign:'center', background:'#FFFDF6', borderRadius:12, border:'2px dashed #F0DDAE' }}>
                   <div style={{ fontSize:20, marginBottom:4 }}>👨‍🍳</div>
                   <div style={{ fontSize:13, fontWeight:800, color:'#3A2C14' }}>Menu is being prepared by Al-Mawaid team</div>
@@ -913,7 +967,7 @@ export default function SurveyModal({ onClose, appSettings = {}, initialDay, ini
         </div>
 
         {/* DINNER CARD */}
-        <div ref={dinnerCardRef} style={{ marginBottom:18, padding:'16px 18px', borderRadius:20, background: dinnerWantsFood===true?'#F5F0FF':'#FFFFFF', border:`2px solid ${dinnerWantsFood===true?'#8B5CF6': dinnerWantsFood===false?T.noColor:'#DDD3F5'}`, boxShadow: dinnerWantsFood===true?'0 8px 24px rgba(139,92,246,0.20)':'0 2px 8px rgba(90,70,30,0.06)', transition:'all 0.28s' }}>
+        <div ref={dinnerCardRef} style={{ marginBottom:18, padding:'clamp(12px,3vw,16px) clamp(10px,2.5vw,18px)', borderRadius:20, background: dinnerWantsFood===true?'#F5F0FF':'#FFFFFF', border:`2px solid ${dinnerWantsFood===true?'#8B5CF6': dinnerWantsFood===false?T.noColor:'#DDD3F5'}`, boxShadow: dinnerWantsFood===true?'0 8px 24px rgba(139,92,246,0.20)':'0 2px 8px rgba(90,70,30,0.06)', transition:'all 0.28s' }}>
           <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:12, flexWrap:'wrap', gap:8 }}>
             <div style={{ display:'flex', alignItems:'center', gap:10 }}>
               <div style={{ width:40, height:40, borderRadius:12, background:'linear-gradient(135deg,#8B5CF6,#6D28D9)', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 4px 12px rgba(139,92,246,0.35)' }}><Moon size={20} color="#fff"/></div>
@@ -943,7 +997,41 @@ export default function SurveyModal({ onClose, appSettings = {}, initialDay, ini
                   <button type="button" onClick={()=>clearAll('dinner')} style={{ minHeight:32, padding:'4px 10px', borderRadius:8, border:`1px solid ${T.border}`, background:'transparent', color:T.textSub, fontSize:11, fontWeight:700, cursor:'pointer', touchAction:'manipulation' }}>Clear</button>
                 </div>
               </div>
-              {dinnerDishes.length>0 ? dinnerDishes.map((dish,idx)=>(<DishRow key={`dinner-${targetWeekId}-${dish}-${idx}`} dish={dish} idx={idx} mealType="dinner" value={dinnerResponses[dish]} onChange={handleDinnerDish} T={T} appSettings={liveAppSettings} currentDay={currentDay} snackDefaults={snackDefaults} />)) : (
+              {dinnerDishes.length>0 ? (
+                is3DTiffinEnabledForWeek(targetWeekId) ? (
+                  <ThaliTiffin3D
+                    maxWidth={440}
+                    dishes={dinnerDishes.map((dish, idx) => {
+                      const isCount = isCountInput(liveAppSettings, currentDay, 'dinner', idx)
+                      const isRoti = isRotiItem(dish)
+                      const v = dinnerResponses[dish]
+                      if (v == null) return { name: dish, percent: 0, picked: false }
+                      if (isRoti) return { name: dish, percent: (v === 'yes' || v === 100) ? 100 : 0, picked: true }
+                      if (isCount) {
+                        const qty = typeof v === 'object' && v?.status === 'yes' ? (v.value || 1) : 0
+                        return { name: dish, percent: qty > 0 ? 100 : 0, picked: true }
+                      }
+                      return { name: dish, percent: Number(v) || 0, picked: true }
+                    })}
+                    renderDishContent={(d, idx) => (
+                      <DishRow
+                        dish={d.name}
+                        idx={idx}
+                        mealType="dinner"
+                        value={dinnerResponses[d.name]}
+                        onChange={handleDinnerDish}
+                        T={T}
+                        appSettings={liveAppSettings}
+                        currentDay={currentDay}
+                        snackDefaults={snackDefaults}
+                        insideTiffin
+                      />
+                    )}
+                  />
+                ) : (
+                  dinnerDishes.map((dish,idx)=>(<DishRow key={`dinner-${targetWeekId}-${dish}-${idx}`} dish={dish} idx={idx} mealType="dinner" value={dinnerResponses[dish]} onChange={handleDinnerDish} T={T} appSettings={liveAppSettings} currentDay={currentDay} snackDefaults={snackDefaults} />))
+                )
+              ) : (
                 <div style={{ padding:'20px 14px', textAlign:'center', background:'#FFFDF6', borderRadius:12, border:'2px dashed #DDD3F5' }}>
                   <div style={{ fontSize:20, marginBottom:4 }}>👨‍🍳</div>
                   <div style={{ fontSize:13, fontWeight:800, color:'#3A2C14' }}>Menu is being prepared by Al-Mawaid team</div>

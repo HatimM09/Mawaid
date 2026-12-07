@@ -18,6 +18,7 @@ import {
 } from '../hooks/useSurvey'
 import { fetchUserSurveyRow } from '../lib/surveyRows'
 import { supabase } from '../lib/firebaseClient'
+import ThaliTiffin3D, { is3DTiffinEnabledForWeek } from './ThaliTiffin3D'
 
 export const getCardMealInfo = (weeklyMenu = {}, appSettings = {}) => {
   const now = new Date()
@@ -545,7 +546,7 @@ export default function DailyEditCard({
           overflowY: 'auto',
           overscrollBehavior: 'contain',
           WebkitOverflowScrolling: 'touch',
-          padding: '14px 18px',
+          padding: '12px clamp(10px, 2.5vw, 18px)',
           display: 'flex',
           flexDirection: 'column',
           gap: 10
@@ -585,6 +586,235 @@ export default function DailyEditCard({
                 The Al-Mawaid team is preparing the dishes for this meal. You can still confirm your attendance or choose to skip.
               </div>
             </div>
+          ) : is3DTiffinEnabledForWeek(mi?.weekId) ? (
+            <ThaliTiffin3D
+              maxWidth={440}
+              dishes={dishes.map((dish, idx) => {
+                const isCount = isCountInput(appSettings, mi.day, mi.meal, idx)
+                const isRoti = isRotiItem(dish)
+                const curVal = dishResponses[dish]
+                if (isRoti) {
+                  const yes = curVal === 'yes' || curVal === 100
+                  return { name: dish, percent: yes ? 100 : 0, picked: curVal != null }
+                }
+                if (isCount) {
+                  const qty = typeof curVal === 'object' && curVal?.status === 'yes' ? (curVal.value || 1) : (typeof curVal === 'number' ? curVal : 0)
+                  return { name: dish, percent: qty > 0 ? 100 : 0, picked: curVal != null }
+                }
+                return { name: dish, percent: Number(curVal) || 0, picked: curVal != null }
+              })}
+              renderDishContent={(d, idx) => {
+                const dish = d.name
+                const isCount = isCountInput(appSettings, mi.day, mi.meal, idx)
+                const isRoti = isRotiItem(dish)
+                const curVal = dishResponses[dish]
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                        <span style={{
+                          width: 20,
+                          height: 20,
+                          borderRadius: 6,
+                          background: 'rgba(197,160,89,0.2)',
+                          border: '1px solid rgba(197,160,89,0.45)',
+                          color: '#f3db8c',
+                          fontSize: 10,
+                          fontWeight: 800,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}>
+                          {idx + 1}
+                        </span>
+                        <span style={{
+                          fontSize: 13.5,
+                          fontWeight: 800,
+                          color: '#FFFFFF',
+                          textShadow: '0 1px 4px rgba(0,0,0,0.8)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis'
+                        }}>
+                          {dish}
+                        </span>
+                      </div>
+                      <span style={{
+                        fontSize: 9,
+                        fontWeight: 800,
+                        padding: '2px 7px',
+                        borderRadius: 999,
+                        background: 'rgba(0,0,0,0.45)',
+                        color: isRoti ? '#34d399' : isCount ? '#a5b4fc' : '#f3db8c',
+                        border: '1px solid rgba(255,255,255,0.14)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        flexShrink: 0
+                      }}>
+                        {isRoti ? 'Roti' : isCount ? 'Qty' : 'Portion'}
+                      </span>
+                    </div>
+
+                    {/* Responsive controls */}
+                    {isRoti ? (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        {['yes', 'no'].map(opt => {
+                          const active = curVal === opt || (opt === 'yes' && curVal === 100)
+                          return (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => handleDishChange(dish, opt)}
+                              style={{
+                                width: '100%',
+                                minWidth: 0,
+                                boxSizing: 'border-box',
+                                padding: '8px 10px',
+                                borderRadius: 9,
+                                border: `1.5px solid ${active ? (opt === 'yes' ? '#10b981' : '#ef4444') : 'rgba(255,255,255,0.18)'}`,
+                                background: active ? (opt === 'yes' ? '#10b981' : '#ef4444') : 'rgba(0,0,0,0.35)',
+                                color: active ? '#fff' : 'rgba(255,255,255,0.78)',
+                                fontSize: 12,
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                transition: 'all 0.15s',
+                                fontFamily: "'DM Sans', sans-serif"
+                              }}
+                            >
+                              {opt === 'yes' ? '✓ Yes' : '✕ No'}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : isCount ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleDishChange(dish, 'no')}
+                          style={{
+                            padding: '7px 12px',
+                            borderRadius: 9,
+                            border: `1.5px solid ${curVal === 'no' ? '#ef4444' : 'rgba(255,255,255,0.18)'}`,
+                            background: curVal === 'no' ? '#ef4444' : 'rgba(0,0,0,0.35)',
+                            color: curVal === 'no' ? '#fff' : 'rgba(255,255,255,0.78)',
+                            fontSize: 11.5,
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            transition: 'all 0.15s'
+                          }}
+                        >
+                          No
+                        </button>
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          background: 'rgba(0,0,0,0.45)',
+                          border: `1.5px solid ${curVal && typeof curVal === 'object' && curVal.status === 'yes' ? '#10b981' : 'rgba(255,255,255,0.18)'}`,
+                          borderRadius: 9,
+                          padding: '3px 6px',
+                          marginLeft: 'auto'
+                        }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 1) : 1
+                              if (curNum <= 1) handleDishChange(dish, 'no')
+                              else handleDishChange(dish, { status: 'yes', value: curNum - 1 })
+                            }}
+                            style={{
+                              width: 26, height: 26, borderRadius: 6,
+                              background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                            }}
+                          >
+                            <Minus size={13} />
+                          </button>
+                          <span style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', minWidth: 26, textAlign: 'center' }}>
+                            {(typeof curVal === 'object' && curVal?.status === 'yes') ? curVal.value : typeof curVal === 'number' ? curVal : 0}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 0) : 0
+                              const maxCount = getMaxCount(idx)
+                              const next = Math.min(maxCount || 20, curNum + 1)
+                              if (next !== curNum) handleDishChange(dish, { status: 'yes', value: next })
+                            }}
+                            disabled={(() => {
+                              const maxCount = getMaxCount(idx)
+                              const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 0) : 0
+                              return maxCount !== null && curNum >= maxCount
+                            })()}
+                            style={{
+                              width: 26, height: 26, borderRadius: 6,
+                              background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff',
+                              opacity: (() => {
+                                const maxCount = getMaxCount(idx)
+                                const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 0) : 0
+                                return maxCount !== null && curNum >= maxCount ? 0.35 : 1
+                              })(),
+                              display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                            }}
+                          >
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                        {(() => {
+                          const maxCount = getMaxCount(idx)
+                          return maxCount !== null && maxCount < 20 ? (
+                            <span style={{
+                              fontSize: 9, fontWeight: 800, color: '#f3db8c',
+                              background: 'rgba(0,0,0,0.45)', padding: '2px 7px', borderRadius: 6,
+                              border: '1px solid rgba(197,160,89,0.45)', whiteSpace: 'nowrap',
+                              fontFamily: "'DM Sans',sans-serif"
+                            }}>
+                              Max {maxCount} (Assigned)
+                            </span>
+                          ) : null
+                        })()}
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 3, width: '100%' }}>
+                        {[0, 25, 50, 75, 100].map(pct => {
+                          const active = curVal === pct || (pct === 100 && curVal === 'yes') || (pct === 0 && curVal === 'no')
+                          const color = getPctColor(pct) || t.accent
+                          return (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => handleDishChange(dish, pct)}
+                              style={{
+                                width: '100%',
+                                minWidth: 0,
+                                boxSizing: 'border-box',
+                                padding: '8px 1px',
+                                minHeight: 36,
+                                borderRadius: 9,
+                                border: `1.5px solid ${active ? color : 'rgba(255,255,255,0.18)'}`,
+                                background: active ? color : 'rgba(0,0,0,0.38)',
+                                color: active ? (pct === 75 ? '#042f2e' : '#fff') : 'rgba(255,255,255,0.82)',
+                                fontSize: 'clamp(10px, 2.8vw, 12px)',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                transition: 'all 0.12s',
+                                fontFamily: "'DM Sans', sans-serif",
+                                textAlign: 'center',
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              {pct}%
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )
+              }}
+            />
           ) : (
             dishes.map((dish, idx) => {
               const isCount = isCountInput(appSettings, mi.day, mi.meal, idx)
@@ -607,48 +837,30 @@ export default function DailyEditCard({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
                       <span style={{
-                        width: 20,
-                        height: 20,
-                        borderRadius: 6,
-                        background: t.accentBg,
-                        border: `1px solid ${t.accentBorder}`,
-                        color: t.accent,
-                        fontSize: 10,
-                        fontWeight: 800,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0
+                        width: 20, height: 20, borderRadius: 6,
+                        background: t.accentBg, border: `1px solid ${t.accentBorder}`,
+                        color: t.accent, fontSize: 10, fontWeight: 800,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
                       }}>
                         {idx + 1}
                       </span>
                       <span style={{
-                        fontSize: 13,
-                        fontWeight: 700,
-                        color: t.text,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis'
+                        fontSize: 13, fontWeight: 700, color: t.text,
+                        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                       }}>
                         {dish}
                       </span>
                     </div>
                     <span style={{
-                      fontSize: 9,
-                      fontWeight: 800,
-                      padding: '2px 7px',
-                      borderRadius: 999,
+                      fontSize: 9, fontWeight: 800, padding: '2px 7px', borderRadius: 999,
                       background: isRoti ? 'rgba(16,185,129,0.1)' : isCount ? 'rgba(99,102,241,0.1)' : 'rgba(212,175,55,0.1)',
                       color: isRoti ? '#34d399' : isCount ? '#818cf8' : t.accent,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.04em',
-                      flexShrink: 0
+                      textTransform: 'uppercase', letterSpacing: '0.04em', flexShrink: 0
                     }}>
                       {isRoti ? 'Roti' : isCount ? 'Qty' : 'Portion'}
                     </span>
                   </div>
 
-                  {/* Responsive controls */}
                   {isRoti ? (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                       {['yes', 'no'].map(opt => {
@@ -659,16 +871,12 @@ export default function DailyEditCard({
                             type="button"
                             onClick={() => handleDishChange(dish, opt)}
                             style={{
-                              padding: '8px 10px',
-                              borderRadius: 9,
+                              padding: '8px 10px', borderRadius: 9,
                               border: `1px solid ${active ? (opt === 'yes' ? '#10b981' : '#ef4444') : t.border}`,
                               background: active ? (opt === 'yes' ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)') : 'transparent',
                               color: active ? (opt === 'yes' ? '#34d399' : '#f87171') : t.textSub,
-                              fontSize: 11.5,
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                              transition: 'all 0.15s',
-                              fontFamily: "'DM Sans', sans-serif"
+                              fontSize: 11.5, fontWeight: 800, cursor: 'pointer',
+                              transition: 'all 0.15s', fontFamily: "'DM Sans', sans-serif"
                             }}
                           >
                             {opt === 'yes' ? '✓ Yes' : '✕ No'}
@@ -677,33 +885,25 @@ export default function DailyEditCard({
                       })}
                     </div>
                   ) : isCount ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         onClick={() => handleDishChange(dish, 'no')}
                         style={{
-                          padding: '7px 12px',
-                          borderRadius: 9,
+                          padding: '7px 12px', borderRadius: 9,
                           border: `1px solid ${curVal === 'no' ? '#ef4444' : t.border}`,
                           background: curVal === 'no' ? 'rgba(239,68,68,0.15)' : 'transparent',
                           color: curVal === 'no' ? '#f87171' : t.textSub,
-                          fontSize: 11,
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                          transition: 'all 0.15s'
+                          fontSize: 11, fontWeight: 800, cursor: 'pointer', transition: 'all 0.15s'
                         }}
                       >
                         No
                       </button>
                       <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
+                        display: 'flex', alignItems: 'center', gap: 6,
                         background: curVal && typeof curVal === 'object' && curVal.status === 'yes' ? t.accentBg : 'transparent',
                         border: `1px solid ${curVal && typeof curVal === 'object' && curVal.status === 'yes' ? t.accentBorder : t.border}`,
-                        borderRadius: 9,
-                        padding: '3px 6px',
-                        marginLeft: 'auto'
+                        borderRadius: 9, padding: '3px 6px', marginLeft: 'auto'
                       }}>
                         <button
                           type="button"
@@ -713,27 +913,13 @@ export default function DailyEditCard({
                             else handleDishChange(dish, { status: 'yes', value: curNum - 1 })
                           }}
                           style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: 6,
-                            background: 'rgba(255,255,255,0.06)',
-                            border: 'none',
-                            color: t.text,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer'
+                            width: 26, height: 26, borderRadius: 6, background: 'rgba(255,255,255,0.06)',
+                            border: 'none', color: t.text, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
                           }}
                         >
                           <Minus size={13} />
                         </button>
-                        <span style={{
-                          fontSize: 12.5,
-                          fontWeight: 800,
-                          color: t.text,
-                          minWidth: 26,
-                          textAlign: 'center'
-                        }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 800, color: t.text, minWidth: 26, textAlign: 'center' }}>
                           {(typeof curVal === 'object' && curVal?.status === 'yes') ? curVal.value : typeof curVal === 'number' ? curVal : 0}
                         </span>
                         <button
@@ -750,21 +936,14 @@ export default function DailyEditCard({
                             return maxCount !== null && curNum >= maxCount
                           })()}
                           style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: 6,
-                            background: 'rgba(255,255,255,0.06)',
-                            border: 'none',
-                            color: t.text,
+                            width: 26, height: 26, borderRadius: 6, background: 'rgba(255,255,255,0.06)',
+                            border: 'none', color: t.text,
                             opacity: (() => {
                               const maxCount = getMaxCount(idx)
                               const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 0) : 0
                               return maxCount !== null && curNum >= maxCount ? 0.35 : 1
                             })(),
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer'
+                            display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
                           }}
                         >
                           <Plus size={13} />
@@ -774,10 +953,9 @@ export default function DailyEditCard({
                         const maxCount = getMaxCount(idx)
                         return maxCount !== null && maxCount < 20 ? (
                           <span style={{
-                            fontSize: 9, fontWeight: 800, color: t.accent,
-                            background: t.accentBg, padding: '2px 7px', borderRadius: 6,
-                            border: `1px solid ${t.accentBorder}`, whiteSpace: 'nowrap',
-                            fontFamily: "'DM Sans',sans-serif"
+                            fontSize: 9, fontWeight: 800, color: t.accent, background: t.accentBg,
+                            padding: '2px 7px', borderRadius: 6, border: `1px solid ${t.accentBorder}`,
+                            whiteSpace: 'nowrap', fontFamily: "'DM Sans',sans-serif"
                           }}>
                             Max {maxCount} (Assigned)
                           </span>
@@ -785,7 +963,7 @@ export default function DailyEditCard({
                       })()}
                     </div>
                   ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 5 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 3, width: '100%' }}>
                       {[0, 25, 50, 75, 100].map(pct => {
                         const active = curVal === pct || (pct === 100 && curVal === 'yes') || (pct === 0 && curVal === 'no')
                         const color = getPctColor(pct) || t.accent
@@ -795,17 +973,14 @@ export default function DailyEditCard({
                             type="button"
                             onClick={() => handleDishChange(dish, pct)}
                             style={{
-                              padding: '7px 2px',
-                              borderRadius: 8,
+                              width: '100%', minWidth: 0, boxSizing: 'border-box',
+                              padding: '7px 1px', borderRadius: 8,
                               border: `1px solid ${active ? color : t.border}`,
                               background: active ? `${color}25` : 'transparent',
                               color: active ? color : t.textSub,
-                              fontSize: 10.5,
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                              transition: 'all 0.12s',
-                              fontFamily: "'DM Sans', sans-serif",
-                              textAlign: 'center'
+                              fontSize: 'clamp(10px, 2.8vw, 11.5px)', fontWeight: 800,
+                              cursor: 'pointer', transition: 'all 0.12s',
+                              fontFamily: "'DM Sans', sans-serif", textAlign: 'center', whiteSpace: 'nowrap'
                             }}
                           >
                             {pct}%
