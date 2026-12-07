@@ -21,7 +21,7 @@ import {
   getCurrentMealByTime, resolveTrackerWeekId
 } from '../common/utils'
 import { getPctColor, isRotiItem, isCountInput } from '../hooks/useSurvey'
-import { fetchUserSurveyRow, fetchAllUserRows, flattenDayRows, buildMealDishMap, fetchWeekRows, fetchLatestUserSurveyRow } from '../lib/surveyRows'
+import { fetchUserSurveyRow, fetchAllUserRows, flattenDayRows, buildMealDishMap, fetchWeekRows } from '../lib/surveyRows'
 import { resolveScannedUser, extractScanTarget, cleanThaliComparable } from './scanParser'
 import { playScanSound } from './scanAudio'
 
@@ -98,6 +98,7 @@ export default function DailySurveyTracking() {
   }, [searchParams, users])
   const [weekFilter, setWeekFilter] = useState('all')
   const [availableWeeks, setAvailableWeeks] = useState([])
+  const [includeStaff, setIncludeStaff] = useState(false)
   const [dishInputConfig, setDishInputConfig] = useState({})
   const [mobileColTab, setMobileColTab] = useState('yes')
   // Menu resolved for the week that owns the selected day (calendar vs target)
@@ -107,7 +108,7 @@ export default function DailySurveyTracking() {
   const getInputType = (d, m, idx) => {
     const key = `${d.toLowerCase()}_${m}`
     const config = dishInputConfig[key]
-    return config?.[idx] || (m === 'lunch' && idx <= 3 ? 'count' : 'percentage')
+    return config?.[idx] || 'percentage'
   }
 
   const processDirectScan = async (rawInput) => {
@@ -192,13 +193,6 @@ export default function DailySurveyTracking() {
           const { data: single } = await fetchUserSurveyRow(targetUserId, activeWeekId)
           if (single) row = single
         } catch { /* fallback row lookup is best-effort */ }
-      }
-
-      if (!row || !row[statusKey]) {
-        try {
-          const { data: latest } = await fetchLatestUserSurveyRow(targetUserId)
-          if (latest) row = latest
-        } catch { /* fallback latest lookup is best-effort */ }
       }
 
       const resolvedWeekId = activeWeekId
@@ -399,10 +393,11 @@ export default function DailySurveyTracking() {
 
       setAppSettings(prev => JSON.stringify(prev) === JSON.stringify(settingsMap) ? prev : settingsMap)
 
-      const { data: users, error: usersError } = await supabase
+      const { data: usersRaw, error: usersError } = await supabase
         .from('user_stats')
-        .select('user_id, name, thali_number, email, avatar_url')
+        .select('user_id, name, thali_number, email, avatar_url, role')
       if (usersError) throw usersError
+      const memberUsers = (usersRaw || []).filter(u => includeStaff || u.role === 'member')
 
       // Load ALL merged survey rows (per user+week: live day rows first,
       // legacy flat mirror as the fallback for historical weeks).
@@ -540,14 +535,24 @@ export default function DailySurveyTracking() {
         return false
       }
 
-      const results = (users || []).map(u => {
-        const candidates = (allRows || []).filter(r => matchUserRow(r, u))
+      const weekRowsForEffective = (allRows || []).filter(r => r.week_id === effectiveWeek)
+      const knownIds = new Set(memberUsers.map(u => u.user_id).filter(Boolean))
+      const knownThalis = new Set(memberUsers.map(u => cleanThali(u.thali_number)).filter(Boolean))
+      const orphans = []
+      const seenOrphanIds = new Set()
+      weekRowsForEffective.forEach(s => {
+        const sid = s.user_id ? String(s.user_id).trim() : ''
+        const st = cleanThali(s.thali_number)
+        if (!sid || knownIds.has(sid) || (st && knownThalis.has(st)) || seenOrphanIds.has(sid)) return
+        seenOrphanIds.add(sid)
+        orphans.push({ user_id: sid, name: null, thali_number: s.thali_number || null, email: s.email || null, role: null, orphan: true })
+      })
 
-        // Match responses for the active effectiveWeek; fallback to latest candidate response if any
+      const results = [...memberUsers, ...orphans].map(u => {
+        const candidates = weekRowsForEffective.filter(r => matchUserRow(r, u))
+
+        // Strictly match responses for effectiveWeek — never fall back to another week
         let resp = candidates.find(r => r.week_id === effectiveWeek)
-        if (!resp && candidates.length > 0) {
-          resp = candidates[0]
-        }
         if (!resp) resp = {}
 
         const userWeekId = effectiveWeek
@@ -605,7 +610,7 @@ export default function DailySurveyTracking() {
     }
     setLoading(false)
     setRefreshing(false)
-  }, [day, meal, weeklyMenu, weekFilter])
+  }, [day, meal, weeklyMenu, weekFilter, includeStaff])
 
   useEffect(() => {
     load()
@@ -754,17 +759,21 @@ export default function DailySurveyTracking() {
         }
         stat.validResponses++
       } else if (stat.isCount) {
-        if (strVal !== 'no') {
-          const num = parseInt(val) || 0
+        const unwrapped = (val && typeof val === 'object') ? (val.status === 'no' ? 'no' : (val.value ?? 1)) : val
+        const uStr = String(unwrapped).trim().toLowerCase()
+        if (uStr !== 'no' && uStr !== 'false') {
+          const num = uStr.endsWith('%') ? (parseInt(uStr, 10) > 0 ? 1 : 0) : (parseInt(uStr, 10) || 0)
           stat.totalCount += num
         }
         stat.validResponses++
       } else {
         // Percentage
-        if (strVal === 'no') {
+        if (strVal === 'no' || strVal === 'false') {
           stat.totalPct += 0
+        } else if (strVal === 'yes' || strVal === 'true') {
+          stat.totalPct += 100
         } else {
-          const pct = parseInt(val) || 0
+          const pct = parseInt(strVal.replace('%', ''), 10) || 0
           stat.totalPct += pct
         }
         stat.validResponses++
@@ -868,12 +877,17 @@ export default function DailySurveyTracking() {
             <Calendar size={13} color="var(--accent-primary)" />
             <select value={weekFilter} onChange={e => setWeekFilter(e.target.value)} name="weekFilter"
               style={{ background: 'transparent', border: 'none', color: T.text, fontSize: 11.5, fontWeight: 700, cursor: 'pointer', outline: 'none', fontFamily: 'inherit' }}>
-              <option value="all">⚡ Auto / Latest Week</option>
+              <option value="all">⚡ Auto ({formatWeekShort(resolveTrackerWeekId(appSettings, 'all'))})</option>
               {availableWeeks.map(w => (
                 <option key={w} value={w}>{formatWeekRange(w)} ({formatWeekShort(w)})</option>
               ))}
             </select>
           </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: T.textSub, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            <input type="checkbox" checked={includeStaff} onChange={e => setIncludeStaff(e.target.checked)} style={{ accentColor: T.accent }} />
+            Include staff
+          </label>
           
           {/* Search Bar */}
           <div style={{ flex: '1 1 200px', position: 'relative' }}>
@@ -1250,18 +1264,26 @@ function MemberRow({ user, index, onClick }) {
   if (user.dishResponses) {
     Object.entries(user.dishResponses).forEach(([dish, val]) => {
       if (dish === '_status' || val === null || val === undefined || val === '') return
-      const isRoti = isRotiItem(dish)
-      const strVal = String(val).trim().toLowerCase()
-      if (isRoti) {
-        if (!['no', 'false', 'skip'].includes(strVal)) {
+      const dtype = user.dishTypes?.[dish] || (isRotiItem(dish) ? 'roti' : 'percentage')
+      const unwrapped = (val && typeof val === 'object') ? (val.status === 'no' ? 'no' : (val.value ?? val.status ?? '')) : val
+      const strVal = String(unwrapped).trim().toLowerCase()
+      if (dtype === 'roti') {
+        if (!['no', 'false', '0', '0%', 'skip', 'skipped'].includes(strVal)) {
           const num = parseInt(strVal, 10)
           dishPills.push(!isNaN(num) && num > 0 && !strVal.endsWith('%') ? `${num} Roti` : 'Roti')
         }
-      } else if (strVal.endsWith('%') || !isNaN(Number(strVal))) {
-        const n = parseInt(strVal)
-        if (n > 0) dishPills.push(`${dish.substring(0, 10)}: ${n}%`)
-      } else if (strVal !== 'no') {
-        dishPills.push(`${dish.substring(0, 10)}: ${val}`)
+      } else if (dtype === 'count') {
+        if (!['no', 'false', '0', 'skip', 'skipped'].includes(strVal)) {
+          const n = strVal.endsWith('%') ? (parseInt(strVal, 10) > 0 ? 1 : 0) : (parseInt(strVal, 10) || 0)
+          if (n > 0) dishPills.push(`${dish.substring(0, 10)}: ×${n}`)
+        }
+      } else {
+        if (strVal === 'yes' || strVal === 'true') {
+          dishPills.push(`${dish.substring(0, 10)}: 100%`)
+        } else if (!['no', 'false', 'skip', 'skipped'].includes(strVal)) {
+          const n = parseInt(strVal.replace('%', ''), 10)
+          if (!isNaN(n) && n > 0) dishPills.push(`${dish.substring(0, 10)}: ${n}%`)
+        }
       }
     })
   }

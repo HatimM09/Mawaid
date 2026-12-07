@@ -17,6 +17,7 @@ dist
 build-artifacts/
 service-account*.json
 *-service-account.json
+oval-bricolage-*.json
 
 .vercel
 .netlify

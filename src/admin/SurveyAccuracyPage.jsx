@@ -14,8 +14,8 @@ import {
   FileWarning, Activity, ClipboardList
 } from 'lucide-react'
 import { supabase } from '../lib/firebaseClient'
-import { getSurveyTargetWeek, DAYS, toLocalDateStr, isStoppedOnDay } from '../common/utils'
-import { getSlotDishes } from '../hooks/useSurvey'
+import { getSurveyTargetWeek, getCalendarWeekDate, DAYS, toLocalDateStr, isStoppedOnDay } from '../common/utils'
+import { getSlotDishes, isRotiItem, isCountInput, getPctColor } from '../hooks/useSurvey'
 import { fetchWeekRows, fetchAllUserRows, eraseSurveySlot } from '../lib/surveyRows'
 import {
   T, PageWrap, PageTitle, AdminCard, Badge, Btn, Spinner, Grid,
@@ -53,14 +53,34 @@ const summarizePayload = (payload) => {
   return `${slots.length} slot${slots.length === 1 ? '' : 's'} · ${parts.join(' · ') || '—'}`
 }
 
-// Format a stored dish value for display: Yes/No, percentage, or count (×N).
-const fmtDishVal = (raw) => {
-  if (raw === 'Yes' || raw === 'yes') return { text: '✅', color: '#22c55e' }
-  if (raw === 'No' || raw === 'no') return { text: '❌', color: '#ef4444' }
-  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) return { text: `×${raw.trim()}`, color: '#a78bfa' }
-  if (typeof raw === 'string' && raw.trim().endsWith('%')) return { text: raw.trim(), color: T.accent }
-  if (typeof raw === 'number') return { text: `${raw}%`, color: T.accent }
-  return { text: String(raw ?? '—'), color: T.textSub }
+// Format a stored dish value for display using the dish's configured input type (roti / count / percentage).
+const fmtDishVal = (raw, dish = '', dayName = '', mealName = '', idx = 0, appSettings = {}) => {
+  const unwrapped = (raw && typeof raw === 'object') ? (raw.status === 'no' ? 'no' : (raw.value ?? raw.status ?? '')) : raw
+  const str = String(unwrapped ?? '').trim()
+  const lower = str.toLowerCase()
+
+  if (isRotiItem(dish)) {
+    if (['no', 'false', '0', '0%', 'skip', 'skipped'].includes(lower)) return { text: '❌ No', color: '#ef4444' }
+    const n = parseInt(lower, 10)
+    if (!isNaN(n) && n > 0 && !lower.endsWith('%')) return { text: `${n} ${n === 1 ? 'Roti' : 'Rotis'}`, color: '#22c55e' }
+    if (['yes', 'true', 'applied', 'opted_in'].includes(lower)) return { text: '✅ Yes', color: '#22c55e' }
+    return { text: str || '—', color: '#22c55e' }
+  }
+
+  if (isCountInput(appSettings, dayName, mealName, idx)) {
+    if (['no', 'false', '0', '0%', 'skip', 'skipped'].includes(lower)) return { text: '❌ No', color: '#ef4444' }
+    const n = parseInt(lower, 10)
+    if (!isNaN(n)) return { text: `×${n}`, color: '#a78bfa' }
+    if (lower === 'yes' || lower === 'true') return { text: '×1', color: '#a78bfa' }
+    return { text: str || '—', color: '#a78bfa' }
+  }
+
+  // Percentage / portion dish
+  if (['no', 'false', 'skip', 'skipped'].includes(lower)) return { text: '0%', color: '#ef4444' }
+  if (['yes', 'true', 'applied', 'opted_in'].includes(lower)) return { text: '100%', color: '#10b981' }
+  const pct = parseInt(lower.replace('%', ''), 10)
+  if (!isNaN(pct)) return { text: `${pct}%`, color: getPctColor(pct) || T.accent }
+  return { text: str || '—', color: T.textSub }
 }
 
 export default function SurveyAccuracyPage() {
@@ -68,7 +88,8 @@ export default function SurveyAccuracyPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState(null)
 
-  const [surveyOpenHour, setSurveyOpenHour] = useState(20)
+  const [appSettings, setAppSettings] = useState({})
+  const [, setSurveyOpenHour] = useState(20)
   const [, setSurveyForceOpen] = useState(false)
   const [selectedWeek, setSelectedWeek] = useState('') // '' = follow current survey week
   const [availableWeeks, setAvailableWeeks] = useState([])
@@ -94,7 +115,7 @@ export default function SurveyAccuracyPage() {
   const [eraseError, setEraseError] = useState(null)
   const [eraseResult, setEraseResult] = useState(null)
 
-  const currentWeek = useMemo(() => getSurveyTargetWeek({ survey_window_start_day: 'saturday', survey_window_start_time: `${String(surveyOpenHour).padStart(2,'0')}:00`, survey_window_end_day: 'monday', survey_window_end_time: '11:00' }), [surveyOpenHour])
+  const currentWeek = useMemo(() => getSurveyTargetWeek(appSettings), [appSettings])
   const weekId = selectedWeek || currentWeek
 
   const load = useCallback(async (isSilent = false) => {
@@ -105,6 +126,7 @@ export default function SurveyAccuracyPage() {
       const { data: appSettingsRows } = await supabase.from('app_settings').select('*')
       const settings = {}
       if (appSettingsRows) appSettingsRows.forEach(r => { settings[r.key] = r.value })
+      setAppSettings(settings)
       // Keep legacy hour state for display but weekId now uses stable window-based calculation
       const openHourVal = parseInt(settings.survey_open_hour, 10)
       if (!isNaN(openHourVal)) setSurveyOpenHour(openHourVal)
@@ -169,9 +191,13 @@ export default function SurveyAccuracyPage() {
       })
       setWeeklyMenu(menu)
 
-      // Weeks available in any submission (for the dropdown)
+      // Weeks available in any submission (for the dropdown), plus current & target weeks
       const { data: allRows } = await fetchAllUserRows()
-      const weeks = [...new Set((allRows || []).map(s => s.week_id).filter(Boolean))].sort().reverse()
+      const weeks = [...new Set([
+        getCalendarWeekDate(),
+        getSurveyTargetWeek(settings),
+        ...(allRows || []).map(s => s.week_id).filter(Boolean),
+      ])].filter(Boolean).sort().reverse()
       setAvailableWeeks(weeks)
     } catch (e) {
       console.error('SurveyAccuracy load error:', e)
@@ -652,10 +678,12 @@ export default function SurveyAccuracyPage() {
                                       const row = r.row
                                       const dayMenu = weeklyMenu[dayName.toLowerCase()] || weeklyMenu[dayName] || {}
                                       const dishes = getSlotDishes(row, dayName, mealName, dayMenu[mealName] || [])
-                                      const dishValues = {}
+                                      const dishEntries = []
                                       dishes.forEach((d, i) => {
                                         const raw = row?.[`${dk}_${mk}_dish_${i + 1}`]
-                                        if (raw !== undefined && raw !== null && raw !== '') dishValues[d] = raw
+                                        if (raw !== undefined && raw !== null && raw !== '') {
+                                          dishEntries.push({ dish: d, raw, idx: i })
+                                        }
                                       })
                                       return (
                                         <div key={mk} style={{ background: T.card, borderRadius: 10, border: `1px solid ${T.border}`, padding: 10, marginBottom: 8 }}>
@@ -698,23 +726,26 @@ export default function SurveyAccuracyPage() {
                                             <div style={{ fontSize: 11, color: T.textSub, fontWeight: 600 }}>Thali stopped — not expected</div>
                                           ) : st === 'Skipped' ? (
                                             <div style={{ fontSize: 11, color: '#ef4444', fontWeight: 700 }}>❌ Whole meal skipped</div>
-                                          ) : st === 'Applied' && Object.keys(dishValues).length > 0 ? (
+                                          ) : st === 'Applied' && dishEntries.length > 0 ? (
                                             <div>
-                                              {Object.entries(dishValues).map(([dish, raw]) => (
-                                                <div key={dish} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '4px 0', borderBottom: `1px solid ${T.border}` }}>
-                                                  <span style={{ fontSize: 11.5, color: T.text, fontFamily: "'DM Sans',sans-serif" }}>{dish}</span>
-                                                  <span style={{ fontSize: 11.5, fontWeight: 800, color: fmtDishVal(raw).color, fontFamily: "'DM Sans',sans-serif", whiteSpace: 'nowrap' }}>{fmtDishVal(raw).text}</span>
-                                                </div>
-                                              ))}
-                                              {dishes.length > Object.keys(dishValues).length && (
+                                              {dishEntries.map(({ dish, raw, idx: dishIdx }) => {
+                                                const formatted = fmtDishVal(raw, dish, dayName, mealName, dishIdx, appSettings)
+                                                return (
+                                                  <div key={dish} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '4px 0', borderBottom: `1px solid ${T.border}` }}>
+                                                    <span style={{ fontSize: 11.5, color: T.text, fontFamily: "'DM Sans',sans-serif" }}>{dish}</span>
+                                                    <span style={{ fontSize: 11.5, fontWeight: 800, color: formatted.color, fontFamily: "'DM Sans',sans-serif", whiteSpace: 'nowrap' }}>{formatted.text}</span>
+                                                  </div>
+                                                )
+                                              })}
+                                              {dishes.length > dishEntries.length && (
                                                 <div style={{ fontSize: 10, color: T.textSub, marginTop: 4, opacity: 0.75 }}>
-                                                  {Object.keys(dishValues).length}/{dishes.length} dishes rated
+                                                  {dishEntries.length}/{dishes.length} dishes rated
                                                 </div>
                                               )}
                                             </div>
                                           ) : (
-                                            <div style={{ fontSize: 11, color: st === 'Applied' ? '#ef4444' : T.textSub, fontWeight: 700 }}>
-                                              {st === 'Applied' ? '⚠️ No dish ratings — not complete' : 'No response'}
+                                            <div style={{ fontSize: 11, color: st === 'Applied' ? T.success : T.textSub, fontWeight: 700 }}>
+                                              {st === 'Applied' ? '✅ Applied (default portions)' : 'No response'}
                                             </div>
                                           )}
                                         </div>

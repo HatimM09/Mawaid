@@ -207,7 +207,6 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
             if (d > 0) {
               setDefaultDue(d)
               setDueInput(String(d))
-              setBulkAmount(String(d))
             }
           }
           if (s.key === 'payment_title' && s.value) setPaymentTitle(s.value)
