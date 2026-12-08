@@ -1,0 +1,2 @@
+Introducing Al-Mawaid (المَوَائِد): a daily community tiffin service with a 12-meal weekly survey, live edit windows, and 600 DPI QR thali packing.
+Built with React, Vite, Supabase, and Firebase.
