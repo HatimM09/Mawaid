@@ -7,6 +7,7 @@ import { getSurveyTargetWeek, getCalendarWeekDate, addWeeks, DAYS } from '../com
 import { fetchWeekRows } from '../lib/surveyRows'
 import { DEFAULT_MENU } from '../common/constants'
 import { queryClient } from '../lib/queryClient'
+import ThaliTiffin3D from '../components/ThaliTiffin3D'
 
 const formatWeekLabel = (weekStart) => {
   const d = new Date(weekStart + 'T00:00:00')
@@ -1378,18 +1379,31 @@ export default function SettingsPage() {
                         <div style={{ marginBottom: 8 }}>
                           <div style={{ display: 'block', color: T.textSub, fontSize: 10, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>{meal}</div>
                         </div>
-                        {[...Array(Math.max(1, dishes.length))].map((_, idx) => {
-                          const dishVal = dishes[idx] || ''
-                          const isEmpty = idx >= dishes.length - (dishes[dishes.length - 1] === '' ? 1 : 0) || !dishes[idx]
-                          return (
-                            <div key={idx} style={{ display: 'flex', gap: 6, marginBottom: 5 }}>
-                              <div style={{
-                                width: 22, height: 22, borderRadius: 6, flexShrink: 0,
-                                background: T.accentBg, border: `1px solid ${T.accentBorder}`,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                fontSize: 9, fontWeight: 900, color: T.accent, marginTop: 8,
-                              }}>{idx + 1}</div>
-                              <div style={{ flex: 1 }}>
+                        <ThaliTiffin3D
+                          maxWidth={360}
+                          dishes={[...Array(Math.max(1, dishes.length))].map((_, idx) => {
+                            const dishVal = dishes[idx] || ''
+                            const mode = getInputType(day, meal, idx)
+                            return {
+                              name: dishVal || `Dish ${idx + 1}`,
+                              idx,
+                              percent: dishVal.trim() ? 100 : 0,
+                              picked: Boolean(dishVal.trim()),
+                              fillColorKey: mode === 'count' ? 25 : 100,
+                            }
+                          })}
+                          renderDishContent={(_, idx) => {
+                            const dishVal = dishes[idx] || ''
+                            const isEmpty = !dishVal.trim()
+                            const mode = getInputType(day, meal, idx)
+                            return (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <div style={{
+                                  width: 22, height: 22, borderRadius: 6, flexShrink: 0,
+                                  background: 'rgba(197,160,89,0.22)', border: '1px solid rgba(197,160,89,0.5)',
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                  fontSize: 10, fontWeight: 900, color: '#f3db8c',
+                                }}>{idx + 1}</div>
                                 <input
                                   type="text"
                                   name={`dish_${day}_${meal}_${idx}`}
@@ -1397,60 +1411,57 @@ export default function SettingsPage() {
                                   value={dishVal}
                                   onChange={e => setDish(day, meal, idx, e.target.value)}
                                   style={{
-                                    width: '100%', boxSizing: 'border-box',
-                                    padding: '10px 12px', borderRadius: 8,
-                                    background: isEmpty ? 'rgba(255,255,255,0.02)' : T.inputBg,
-                                    border: `1px solid ${isEmpty ? 'rgba(255,255,255,0.06)' : T.inputBorder}`,
-                                    color: T.text, fontSize: 13, outline: 'none', fontFamily: 'inherit',
+                                    flex: 1, minWidth: 0, boxSizing: 'border-box',
+                                    padding: '8px 10px', borderRadius: 8,
+                                    background: isEmpty ? 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.45)',
+                                    border: `1px solid ${isEmpty ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.28)'}`,
+                                    color: '#FFFFFF', fontSize: 13.5, fontWeight: 700,
+                                    outline: 'none', fontFamily: 'inherit',
                                     transition: 'border-color 0.2s, background 0.2s',
                                   }}
                                   onFocus={e => {
-                                    e.currentTarget.style.borderColor = T.accent
-                                    e.currentTarget.style.background = T.inputBg
+                                    e.currentTarget.style.borderColor = '#f3db8c'
+                                    e.currentTarget.style.background = 'rgba(0,0,0,0.6)'
                                   }}
                                   onBlur={e => {
-                                    e.currentTarget.style.borderColor = isEmpty ? 'rgba(255,255,255,0.06)' : T.inputBorder
-                                    e.currentTarget.style.background = isEmpty ? 'rgba(255,255,255,0.02)' : T.inputBg
+                                    e.currentTarget.style.borderColor = isEmpty ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.28)'
+                                    e.currentTarget.style.background = isEmpty ? 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.45)'
                                   }}
                                 />
+                                <button
+                                  type="button"
+                                  onClick={() => toggleInputType(day, meal, idx)}
+                                  title={`Input type: ${mode}`}
+                                  style={{
+                                    width: 32, height: 32, borderRadius: 7, flexShrink: 0,
+                                    background: 'rgba(0,0,0,0.48)',
+                                    border: `1px solid ${mode === 'count' ? 'rgba(243,219,140,0.5)' : 'rgba(110,231,183,0.5)'}`,
+                                    color: mode === 'count' ? '#f3db8c' : '#6ee7b7',
+                                    fontSize: 10, fontWeight: 900, cursor: 'pointer',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    fontFamily: 'inherit', lineHeight: 1, padding: 0,
+                                    transition: 'all 0.2s',
+                                  }}
+                                >
+                                  {mode === 'count' ? '123' : '%'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removeDish(day, meal, idx)}
+                                  style={{
+                                    width: 30, height: 30, borderRadius: 8, flexShrink: 0,
+                                    background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(239,68,68,0.35)', cursor: 'pointer',
+                                    color: '#fca5a5', fontSize: 16, fontWeight: 700, lineHeight: 1,
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    transition: 'opacity 0.2s', fontFamily: 'inherit',
+                                  }}
+                                  title="Remove dish"
+                                >×</button>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => toggleInputType(day, meal, idx)}
-                                title={`Input type: ${getInputType(day, meal, idx)}`}
-                                style={{
-                                  width: 30, height: 30, borderRadius: 7, flexShrink: 0,
-                                  background: getInputType(day, meal, idx) === 'count' ? T.accentBg : 'rgba(16,185,129,0.15)',
-                                  border: `1px solid ${getInputType(day, meal, idx) === 'count' ? T.accentBorder : 'rgba(16,185,129,0.3)'}`,
-                                  color: getInputType(day, meal, idx) === 'count' ? T.accent : '#34d399',
-                                  fontSize: 9, fontWeight: 900, cursor: 'pointer',
-                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                  marginTop: 6, fontFamily: 'inherit', lineHeight: 1,
-                                  padding: 0, minWidth: 30, minHeight: 30,
-                                  transition: 'all 0.2s',
-                                }}
-                              >
-                                {getInputType(day, meal, idx) === 'count' ? '123' : '%'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeDish(day, meal, idx)}
-                                style={{
-                                  width: 32, height: 32, borderRadius: 8, flexShrink: 0,
-                                  background: 'none', border: 'none', cursor: 'pointer',
-                                  color: '#ef4444', fontSize: 16, fontWeight: 700, lineHeight: 1,
-                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                  marginTop: 6, opacity: 0.5,
-                                  transition: 'opacity 0.2s', fontFamily: 'inherit',
-                                }}
-                                onMouseEnter={e => e.currentTarget.style.opacity = '1'}
-                                onMouseLeave={e => e.currentTarget.style.opacity = '0.5'}
-                                title="Remove dish"
-                              >×</button>
-                            </div>
-                          )
-                        })}
-                        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 2 }}>
+                            )
+                          }}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
                           <button
                             type="button"
                             onClick={() => addDish(day, meal)}
@@ -1458,7 +1469,7 @@ export default function SettingsPage() {
                               background: T.accentBg, border: `1px dashed ${T.accentBorder}`, borderRadius: 8,
                               color: T.accent, fontSize: 11, fontWeight: 700, cursor: 'pointer',
                               padding: '8px 16px', fontFamily: 'inherit', transition: '0.2s',
-                              width: '100%',
+                              width: '100%', maxWidth: 360,
                             }}
                             onMouseEnter={e => { e.currentTarget.style.background = T.accent; e.currentTarget.style.color = '#000' }}
                             onMouseLeave={e => { e.currentTarget.style.background = T.accentBg; e.currentTarget.style.color = T.accent }}

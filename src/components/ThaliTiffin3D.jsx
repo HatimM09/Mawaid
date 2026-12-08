@@ -9,8 +9,19 @@ const PCT_PALETTE = {
 }
 
 export const TIFFIN_3D_START_WEEK = '2026-12-14'
+export const TIFFIN_3D_LAUNCH_DATE = '2026-12-12T00:00:00'
+
+export const is3DTiffinLiveNow = () => {
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview3d') === '1') {
+    return true
+  }
+  return Date.now() >= new Date(TIFFIN_3D_LAUNCH_DATE).getTime()
+}
 
 export const is3DTiffinEnabledForWeek = (weekId) => {
+  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview3d') === '1') {
+    return true
+  }
   if (!weekId) return false
   const norm = String(weekId).trim().split('T')[0]
   return /^\d{4}-\d{2}-\d{2}$/.test(norm) && norm >= TIFFIN_3D_START_WEEK
@@ -134,7 +145,7 @@ export default function ThaliTiffin3D({
           {dishes.map((d, idx) => {
             const pct = Math.max(0, Math.min(100, Number(d.percent) || 0))
             const isPicked = d.picked !== false
-            const pal = getTiffinPalette(pct)
+            const pal = d.fillColorKey !== undefined ? getTiffinPalette(d.fillColorKey) : getTiffinPalette(pct)
 
             return (
               <div

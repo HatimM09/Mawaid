@@ -43,6 +43,15 @@ export function playScanSound(type = 'proceed') {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35)
       osc.start(now)
       osc.stop(now + 0.36)
+    } else if (type === 'partial') {
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(659.25, now) // E5
+      osc.frequency.setValueAtTime(523.25, now + 0.12) // C5
+      osc.frequency.setValueAtTime(783.99, now + 0.24) // G5
+      gain.gain.setValueAtTime(0.22, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44)
+      osc.start(now)
+      osc.stop(now + 0.45)
     } else if (type === 'skip' || type === 'stop') {
       osc.type = 'triangle'
       osc.frequency.setValueAtTime(440, now) // A4
@@ -68,7 +77,7 @@ export function playScanSound(type = 'proceed') {
  * Voice synthesize scan dispatch status:
  * Allows packaging staff to hear dispatch decisions hands-free without looking at the screen.
  */
-export function speakScanStatus(thaliNumber, status, meal = 'meal') {
+export function speakScanStatus(thaliNumber, status, meal = 'meal', hasPartial = false) {
   if (typeof window === 'undefined' || !window.speechSynthesis) return
   try {
     window.speechSynthesis.cancel()
@@ -76,7 +85,7 @@ export function speakScanStatus(thaliNumber, status, meal = 'meal') {
     let text = ''
     const s = String(status || '').toUpperCase()
     if (s.includes('APPLIED') || s.includes('PROCEED') || s.includes('YES')) {
-      text = `${thaliStr}Proceed.`
+      text = hasPartial ? `${thaliStr}Proceed. Check custom portions.` : `${thaliStr}Proceed.`
     } else if (s.includes('SKIPPED') || s.includes('SKIP') || s.includes('NO')) {
       text = `${thaliStr}Skipped. Do not pack.`
     } else if (s.includes('STOP')) {

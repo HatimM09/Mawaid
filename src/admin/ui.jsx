@@ -752,6 +752,22 @@ export const PackingTVView = ({ user, onClose, meal, day, currentMeal, mealOverr
   const status = mealData?.status || (displayMeal === user?.currentMeal ? user?.status : null) || 'Not Submitted'
   const isStopped = !!user?.stopped
 
+  // Detect any custom/partial dish responses (0%, 25%, 50%, 75%, No) so packers get a clear alert
+  const partialDishes = React.useMemo(() => {
+    if (status !== 'Applied' || isStopped) return []
+    return dishEntries
+      .map(([dish, val]) => {
+        if (val === null || val === undefined || val === '') return null
+        const s = String(val).trim().toLowerCase()
+        if (s === 'no' || s === '0' || s === '0%') return `${dish} (0%)`
+        if (s === '25%' || s === '25' || s === '50%' || s === '50' || s === '75%' || s === '75') {
+          return `${dish} (${s.endsWith('%') ? s : `${s}%`})`
+        }
+        return null
+      })
+      .filter(Boolean)
+  }, [dishEntries, status, isStopped])
+
   const mealLabels = { lunch: 'LUNCH', dinner: 'DINNER' }
   const mealIcons = { lunch: '☀️', dinner: '🌙' }
 
@@ -760,11 +776,12 @@ export const PackingTVView = ({ user, onClose, meal, day, currentMeal, mealOverr
     setIsErasing(false)
     if (!user) return
     const isProceed = status === 'Applied' && !isStopped
+    const hasPartial = isProceed && partialDishes.length > 0
     if (soundEnabled) {
-      playScanSound(isProceed ? 'proceed' : 'skip')
+      playScanSound(hasPartial ? 'partial' : isProceed ? 'proceed' : 'skip')
     }
     if (voiceEnabled) {
-      speakScanStatus(user.thali_number, isStopped ? 'STOP THALI' : status, mealLabels[displayMeal])
+      speakScanStatus(user.thali_number, isStopped ? 'STOP THALI' : status, mealLabels[displayMeal], hasPartial)
     }
 
     // Record to recent scan history
@@ -1435,6 +1452,40 @@ export const PackingTVView = ({ user, onClose, meal, day, currentMeal, mealOverr
           </span>
         </div>
       </div>
+
+      {/* ── CUSTOM / PARTIAL PORTIONS ALERT BANNER ── */}
+      {partialDishes.length > 0 && (
+        <div style={{
+          margin: '0 clamp(8px, 2vw, 32px) clamp(4px, 0.8vh, 10px)',
+          padding: 'clamp(6px, 1vh, 12px) clamp(12px, 1.8vw, 22px)',
+          borderRadius: 12,
+          background: 'rgba(245, 158, 11, 0.16)',
+          border: '2px solid #f59e0b',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          flexWrap: 'wrap',
+          flexShrink: 0,
+        }}>
+          <span style={{
+            fontSize: 'clamp(12px, 1.3vw, 18px)',
+            fontWeight: 900,
+            color: '#fbbf24',
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase',
+          }}>
+            ⚠ Custom Portions · Check Before Packing:
+          </span>
+          <span style={{
+            fontSize: 'clamp(12px, 1.3vw, 18px)',
+            fontWeight: 800,
+            color: tvTheme === 'daylight' ? '#78350f' : '#ffffff',
+          }}>
+            {partialDishes.join('  •  ')}
+          </span>
+        </div>
+      )}
 
       {/* ── MAIN DISH GRID ── */}
       <div style={{

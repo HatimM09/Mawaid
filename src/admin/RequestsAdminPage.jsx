@@ -83,6 +83,40 @@ export default function RequestsAdminPage() {
           if (userThali) {
             await supabase.from('thali_requests').update({ details: `Thali: ${userThali} (Paused)` }).eq('id', id)
           }
+          // Auto-mark covered meals as Skipped in survey_day_responses so kitchen counts & TV stay accurate
+          if (reqObj.from_date && reqObj.user_id) {
+            const start = new Date(reqObj.from_date + 'T12:00:00')
+            const end = new Date((reqObj.to_date || reqObj.from_date) + 'T12:00:00')
+            const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+            const pad = (n) => String(n).padStart(2, '0')
+            const fmtDate = (dt) => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`
+            const skipRows = []
+            const cursor = new Date(start)
+            for (let guard = 0; guard < 60 && cursor <= end; guard++) {
+              const dow = cursor.getDay()
+              if (dow >= 1 && dow <= 6) {
+                const mon = new Date(cursor)
+                mon.setDate(cursor.getDate() - dow + 1)
+                const row = {
+                  user_id: reqObj.user_id,
+                  week_id: fmtDate(mon),
+                  day: DAY_NAMES[dow],
+                  updated_at: new Date().toISOString(),
+                }
+                if (userThali) row.thali_number = userThali
+                const mealScope = String(reqObj.meal || 'both').toLowerCase()
+                if (mealScope !== 'dinner') row.l_status = 'Skipped'
+                if (mealScope !== 'lunch') row.d_status = 'Skipped'
+                skipRows.push(row)
+              }
+              cursor.setDate(cursor.getDate() + 1)
+            }
+            if (skipRows.length > 0) {
+              await supabase
+                .from('survey_day_responses')
+                .upsert(skipRows, { onConflict: 'user_id,week_id,day' })
+            }
+          }
         } else if (reqObj.request_type === 'resume') {
           const { data: lastStopReq } = await supabase
             .from('thali_requests')
