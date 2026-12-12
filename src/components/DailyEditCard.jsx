@@ -18,7 +18,13 @@ import {
 } from '../hooks/useSurvey'
 import { fetchUserSurveyRow } from '../lib/surveyRows'
 import { supabase } from '../lib/firebaseClient'
-import ThaliTiffin3D, { is3DTiffinEnabledForWeek } from './ThaliTiffin3D'
+import ThaliTiffin3D, { is3DTiffinEnabledForWeek, is3DTiffinLiveNow } from './ThaliTiffin3D'
+
+const getCountNum = (val) => {
+  if (typeof val === 'object' && val?.status === 'yes') return Number(val.value) || 0
+  if (typeof val === 'number') return val
+  return 0
+}
 
 export const getCardMealInfo = (weeklyMenu = {}, appSettings = {}) => {
   const now = new Date()
@@ -99,6 +105,14 @@ export default function DailyEditCard({
 }) {
   const { user } = useAuth()
   const t = useTheme()
+  const activeUserId = user?.id || user?.user_id
+  const isLight = t?.id === 'bright'
+  const modalSurface = t?.modalBg || (isLight ? '#fdfbf7' : t?.id === 'dark' ? '#2c2219' : '#0d0b06')
+  const headerSurface = isLight ? 'rgba(184, 134, 11, 0.05)' : 'rgba(255, 255, 255, 0.02)'
+  const controlSurface = isLight ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.06)'
+  const toggleWrapBg = isLight ? 'rgba(184, 134, 11, 0.05)' : 'rgba(0, 0, 0, 0.18)'
+  const toggleTrackBg = isLight ? 'rgba(184, 134, 11, 0.10)' : 'rgba(0, 0, 0, 0.30)'
+  const fallbackCardBg = isLight ? 'rgba(184, 134, 11, 0.04)' : 'rgba(255, 255, 255, 0.03)'
 
   const mi = useMemo(() => {
     if (propMealInfo && propMealInfo.day && propMealInfo.meal) {
@@ -162,7 +176,7 @@ export default function DailyEditCard({
 
   // Load existing saved response and fresh menu from Supabase — fast, no blocking refresh
   const loadExisting = useCallback(async (isManual = false) => {
-    if (!user || !mi || !isOpen) return
+    if (!activeUserId || !mi || !isOpen) return
     // Only show full spinner on first load or manual refresh; silent background sync otherwise
     const isFirstLoad = !existingData && !fetchedDishes
     if (isFirstLoad || isManual) { setLoading(true) }
@@ -190,14 +204,14 @@ export default function DailyEditCard({
 
       // 2. Fetch user profile stats and latest survey row
       const [uRes, rowRes] = await Promise.all([
-        supabase.from('user_stats').select('thali_number, email, snack_defaults').eq('user_id', user.id).maybeSingle(),
-        fetchUserSurveyRow(user.id, mi.weekId)
+        supabase.from('user_stats').select('thali_number, email, snack_defaults').eq('user_id', activeUserId).maybeSingle(),
+        fetchUserSurveyRow(activeUserId, mi.weekId)
       ])
 
       if (uRes.data) {
         setUserData({
           thali_no: uRes.data.thali_number || '',
-          email: uRes.data.email || user.email
+          email: uRes.data.email || user?.email
         })
         if (uRes.data.snack_defaults) setSnackDefaults(uRes.data.snack_defaults)
       }
@@ -209,10 +223,21 @@ export default function DailyEditCard({
         ? currentDishes
         : getSlotDishes(row, mi.day, mi.meal, [])
 
+      const buildDefaultMap = () => {
+        const map = {}
+        activeDishes.forEach((dish, idx) => {
+          if (isRotiItem(dish)) map[dish] = 'yes'
+          else if (isCountInput(appSettings, mi.day, mi.meal, idx)) map[dish] = { status: 'yes', value: 1 }
+          else map[dish] = 100
+        })
+        return map
+      }
+
       if (row) {
         const status = row[`${dayKey}_${mealKey}_status`]
         if (status === 'Skipped') {
           setWantsMeal(false)
+          setDishResponses(buildDefaultMap())
         } else {
           setWantsMeal(true)
           const map = {}
@@ -230,20 +255,14 @@ export default function DailyEditCard({
         }
       } else {
         setWantsMeal(true)
-        const map = {}
-        activeDishes.forEach((dish, idx) => {
-          if (isRotiItem(dish)) map[dish] = 'yes'
-          else if (isCountInput(appSettings, mi.day, mi.meal, idx)) map[dish] = { status: 'yes', value: 1 }
-          else map[dish] = 100
-        })
-        setDishResponses(map)
+        setDishResponses(buildDefaultMap())
       }
     } catch (e) {
       console.warn('DailyEditCard load error:', e)
     } finally {
       setLoading(false)
     }
-  }, [user?.id, mi.day, mi.meal, mi.weekId, dayKey, mealKey, isOpen, appSettings, mi.dishes])
+  }, [activeUserId, user?.email, mi.day, mi.meal, mi.weekId, dayKey, mealKey, isOpen, appSettings, mi.dishes])
 
   useEffect(() => {
     if (isOpen) {
@@ -350,9 +369,9 @@ export default function DailyEditCard({
           maxWidth: 520,
           maxHeight: 'min(90dvh, 680px)',
           borderRadius: 24,
-          background: t.modalBg || t.cardActive || '#12121e',
+          background: modalSurface,
           border: `1.5px solid ${t.accentBorder || t.border}`,
-          boxShadow: '0 28px 70px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.08)',
+          boxShadow: isLight ? '0 24px 60px rgba(45,36,22,0.22)' : '0 28px 70px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.08)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
@@ -382,7 +401,7 @@ export default function DailyEditCard({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
-          background: 'rgba(255,255,255,0.02)',
+          background: headerSurface,
           flexShrink: 0
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -441,7 +460,7 @@ export default function DailyEditCard({
               disabled={loading}
               type="button"
               style={{
-                background: 'rgba(255,255,255,0.06)',
+                background: controlSurface,
                 border: `1px solid ${t.border}`,
                 borderRadius: 10,
                 width: 32,
@@ -462,7 +481,7 @@ export default function DailyEditCard({
               onClick={onClose}
               type="button"
               style={{
-                background: 'rgba(255,255,255,0.06)',
+                background: controlSurface,
                 border: `1px solid ${t.border}`,
                 borderRadius: 10,
                 width: 32,
@@ -485,7 +504,7 @@ export default function DailyEditCard({
         {/* Meal Opt-in Segmented Toggle */}
         <div style={{
           padding: '10px 18px',
-          background: 'rgba(0,0,0,0.18)',
+          background: toggleWrapBg,
           borderBottom: `1px solid ${t.border}`,
           flexShrink: 0
         }}>
@@ -494,7 +513,7 @@ export default function DailyEditCard({
             gap: 6,
             padding: 3,
             borderRadius: 12,
-            background: 'rgba(0,0,0,0.3)',
+            background: toggleTrackBg,
             border: `1px solid ${t.border}`
           }}>
             <button
@@ -526,7 +545,7 @@ export default function DailyEditCard({
                 borderRadius: 9,
                 border: 'none',
                 background: !wantsMeal ? 'rgba(239,68,68,0.18)' : 'transparent',
-                color: !wantsMeal ? '#f87171' : t.textSub,
+                color: !wantsMeal ? (isLight ? '#dc2626' : '#f87171') : t.textSub,
                 fontSize: 11.5,
                 fontWeight: 800,
                 cursor: 'pointer',
@@ -574,7 +593,7 @@ export default function DailyEditCard({
             <div style={{
               padding: '28px 18px',
               borderRadius: 16,
-              background: 'rgba(255,255,255,0.02)',
+              background: fallbackCardBg,
               border: `1px solid ${t.border}`,
               textAlign: 'center',
             }}>
@@ -586,7 +605,7 @@ export default function DailyEditCard({
                 The Al-Mawaid team is preparing the dishes for this meal. You can still confirm your attendance or choose to skip.
               </div>
             </div>
-          ) : is3DTiffinEnabledForWeek(mi?.weekId) ? (
+          ) : (is3DTiffinLiveNow() || is3DTiffinEnabledForWeek(mi?.weekId)) ? (
             <ThaliTiffin3D
               maxWidth={440}
               dishes={dishes.map((dish, idx) => {
@@ -720,7 +739,7 @@ export default function DailyEditCard({
                           <button
                             type="button"
                             onClick={() => {
-                              const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 1) : 1
+                              const curNum = getCountNum(curVal)
                               if (curNum <= 1) handleDishChange(dish, 'no')
                               else handleDishChange(dish, { status: 'yes', value: curNum - 1 })
                             }}
@@ -733,19 +752,19 @@ export default function DailyEditCard({
                             <Minus size={13} />
                           </button>
                           <span style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', minWidth: 26, textAlign: 'center' }}>
-                            {(typeof curVal === 'object' && curVal?.status === 'yes') ? curVal.value : typeof curVal === 'number' ? curVal : 0}
+                            {getCountNum(curVal)}
                           </span>
                           <button
                             type="button"
                             onClick={() => {
-                              const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 0) : 0
+                              const curNum = getCountNum(curVal)
                               const maxCount = getMaxCount(idx)
                               const next = Math.min(maxCount || 20, curNum + 1)
                               if (next !== curNum) handleDishChange(dish, { status: 'yes', value: next })
                             }}
                             disabled={(() => {
                               const maxCount = getMaxCount(idx)
-                              const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 0) : 0
+                              const curNum = getCountNum(curVal)
                               return maxCount !== null && curNum >= maxCount
                             })()}
                             style={{
@@ -753,7 +772,7 @@ export default function DailyEditCard({
                               background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff',
                               opacity: (() => {
                                 const maxCount = getMaxCount(idx)
-                                const curNum = (typeof curVal === 'object' && curVal?.status === 'yes') ? (curVal.value || 0) : 0
+                                const curNum = getCountNum(curVal)
                                 return maxCount !== null && curNum >= maxCount ? 0.35 : 1
                               })(),
                               display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
@@ -827,7 +846,7 @@ export default function DailyEditCard({
                   style={{
                     padding: '11px 13px',
                     borderRadius: 14,
-                    background: 'rgba(255,255,255,0.03)',
+                    background: fallbackCardBg,
                     border: `1px solid ${t.border}`,
                     display: 'flex',
                     flexDirection: 'column',
@@ -1000,7 +1019,7 @@ export default function DailyEditCard({
           padding: '12px 18px',
           paddingBottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
           borderTop: `1px solid ${t.border}`,
-          background: 'rgba(255,255,255,0.02)',
+          background: headerSurface,
           display: 'flex',
           gap: 8,
           alignItems: 'center',

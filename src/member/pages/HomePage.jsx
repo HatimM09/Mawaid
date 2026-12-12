@@ -277,7 +277,7 @@ export default function HomePage({ appSettings = {}, onGoToPayments }) {
 
   // Time-window lunch/dinner quick-edit: only shown while a meal's edit window is live
   const currentMealInfo = weeklyMenu ? getCardMealInfo(weeklyMenu, appSettings) : null
-  const currentEditableMeal = (currentMealInfo && canEditMeal(currentMealInfo.day, calendarWeek, currentMealInfo.meal, appSettings))
+  const currentEditableMeal = (currentMealInfo && canEditMeal(currentMealInfo.day, currentMealInfo.weekId || calendarWeek, currentMealInfo.meal, appSettings))
     ? currentMealInfo
     : null
 

@@ -8,7 +8,7 @@ const PCT_PALETTE = {
   100: { base: '#10b981', light: '#6ee7b7', dark: '#064e3b' },
 }
 
-export const TIFFIN_3D_START_WEEK = '2026-12-14'
+export const TIFFIN_3D_START_WEEK = '2026-12-07'
 export const TIFFIN_3D_LAUNCH_DATE = '2026-12-12T00:00:00'
 
 export const is3DTiffinLiveNow = () => {
@@ -19,9 +19,7 @@ export const is3DTiffinLiveNow = () => {
 }
 
 export const is3DTiffinEnabledForWeek = (weekId) => {
-  if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview3d') === '1') {
-    return true
-  }
+  if (is3DTiffinLiveNow()) return true
   if (!weekId) return false
   const norm = String(weekId).trim().split('T')[0]
   return /^\d{4}-\d{2}-\d{2}$/.test(norm) && norm >= TIFFIN_3D_START_WEEK

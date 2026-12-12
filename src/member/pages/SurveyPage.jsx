@@ -12,6 +12,7 @@ import {
 } from '../../common/utils'
 import { WeeklyMenuSkeleton } from '../../common/Skeleton'
 import SurveyModal from '../../components/SurveyModal'
+import ThaliTiffin3D, { is3DTiffinEnabledForWeek, is3DTiffinLiveNow } from '../../components/ThaliTiffin3D'
 import { DAYS } from '../constants'
 import { isSurveyOpen, canEditMeal, getSurveyWindowLabel } from '../survey'
 import { fetchUserSurveyRows } from '../../lib/surveyRows'
@@ -574,38 +575,89 @@ export default function SurveyPage({ appSettings = {} }) {
 
                       {/* Dishes Breakdown when food was requested */}
                       {isApplied && dishes.length > 0 && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, paddingTop: 6, borderTop: `1px solid ${t.border}` }}>
-                          {dishes.map(({ dish, val }) => {
-                            const isRoti = ['roti', 'naan', 'paratha', 'bread', 'chapati', 'puri'].some(k => dish.toLowerCase().includes(k))
-                            const isYes = String(val).toLowerCase() === 'yes'
-                            const isNo = String(val).toLowerCase() === 'no'
-                            const isCount = !isRoti && !String(val).endsWith('%') && !isYes && !isNo
-                            const displayVal = isRoti ? (isYes ? 'Yes' : 'No') : isCount ? `${val} portion${val === 1 ? '' : 's'}` : val
+                        (is3DTiffinLiveNow() || is3DTiffinEnabledForWeek(activeWeekId)) ? (
+                          <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${t.border}` }}>
+                            <ThaliTiffin3D
+                              maxWidth={360}
+                              dishes={dishes.map(({ dish, val }) => {
+                                const isRoti = ['roti', 'naan', 'paratha', 'bread', 'chapati', 'puri'].some(k => dish.toLowerCase().includes(k))
+                                const sVal = String(val).trim()
+                                const isYes = sVal.toLowerCase() === 'yes'
+                                const isNo = sVal.toLowerCase() === 'no'
+                                const isPct = sVal.endsWith('%')
+                                const pctNum = isPct ? (parseInt(sVal.replace('%', ''), 10) || 0) : null
+                                const isCount = !isRoti && !isPct && !isYes && !isNo
+                                const displayVal = isRoti ? (isYes ? '✓ Yes' : '✕ Skip') : isCount ? `${sVal} ${sVal === '1' ? 'person' : 'persons'}` : sVal
+                                const percent = isRoti ? (isYes ? 100 : 0) : isPct ? pctNum : (isNo || sVal === '0' ? 0 : 100)
+                                return { name: dish, percent, picked: true, displayVal, isNo: isNo || percent === 0 }
+                              })}
+                              renderDishContent={(d, idx, pal) => (
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                    <span style={{
+                                      width: 20, height: 20, borderRadius: 6, flexShrink: 0,
+                                      background: 'rgba(197,160,89,0.22)', border: '1px solid rgba(197,160,89,0.5)',
+                                      color: '#f3db8c', fontSize: 11, fontWeight: 800,
+                                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    }}>
+                                      {idx + 1}
+                                    </span>
+                                    <span style={{
+                                      fontSize: 13.5, fontWeight: 800, color: '#FFFFFF',
+                                      textShadow: '0 1px 4px rgba(0,0,0,0.8)',
+                                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                                    }}>
+                                      {d.name}
+                                    </span>
+                                  </div>
+                                  <span style={{
+                                    fontSize: 11.5, fontWeight: 800, flexShrink: 0,
+                                    padding: '3px 9px', borderRadius: 999,
+                                    background: pal.base,
+                                    color: d.percent === 75 ? '#042f2e' : '#FFFFFF',
+                                    border: `1px solid ${pal.light}`,
+                                    fontFamily: "'DM Sans', sans-serif",
+                                  }}>
+                                    {d.displayVal}
+                                  </span>
+                                </div>
+                              )}
+                            />
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, paddingTop: 6, borderTop: `1px solid ${t.border}` }}>
+                            {dishes.map(({ dish, val }) => {
+                              const isRoti = ['roti', 'naan', 'paratha', 'bread', 'chapati', 'puri'].some(k => dish.toLowerCase().includes(k))
+                              const isYes = String(val).toLowerCase() === 'yes'
+                              const isNo = String(val).toLowerCase() === 'no'
+                              const isCount = !isRoti && !String(val).endsWith('%') && !isYes && !isNo
+                              const displayVal = isRoti ? (isYes ? 'Yes' : 'No') : isCount ? `${val} portion${val === 1 ? '' : 's'}` : val
 
-                            return (
-                              <span
-                                key={dish}
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 600,
-                                  padding: '2px 8px',
-                                  borderRadius: 8,
-                                  background: isNo ? 'rgba(239,68,68,0.08)' : t.card,
-                                  color: isNo ? '#ef4444' : t.text,
-                                  border: `1px solid ${isNo ? 'rgba(239,68,68,0.20)' : t.border}`,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 4
-                                }}
-                              >
-                                <span style={{ color: t.textSub }}>{dish}:</span>
-                                <strong style={{ fontWeight: 800, color: isNo ? '#ef4444' : t.accent }}>
-                                  {displayVal}
-                                </strong>
-                              </span>
-                            )
-                          })}
-                        </div>
+                              return (
+                                <span
+                                  key={dish}
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    padding: '2px 8px',
+                                    borderRadius: 8,
+                                    background: isNo ? 'rgba(239,68,68,0.08)' : t.card,
+                                    color: isNo ? '#ef4444' : t.text,
+                                    border: `1px solid ${isNo ? 'rgba(239,68,68,0.20)' : t.border}`,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4
+                                  }}
+                                >
+                                  <span style={{ color: t.textSub }}>{dish}:</span>
+                                  <strong style={{ fontWeight: 800, color: isNo ? '#ef4444' : t.accent }}>
+                                    {displayVal}
+                                  </strong>
+                                </span>
+                              )
+                            })}
+                          </div>
+                        )
                       )}
                     </div>
                   )
