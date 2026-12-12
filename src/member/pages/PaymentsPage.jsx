@@ -26,7 +26,7 @@ import { BackHeader, Card, Btn, EmptyState } from '../ui'
 import { downloadPayslipPdf } from '../../lib/payslipPdf'
 import GooglePayStandeeCard from '../GooglePayStandeeCard'
 import { generateUpiString, buildTargetedUpiUri, launchUpiApp, extractUtrNumber, buildWhatsAppProofMessage } from '../../lib/upiUtils'
-import { openRazorpayCheckout } from '../../lib/paymentGateway'
+import { openRazorpayCheckout, openYoupiCheckout } from '../../lib/paymentGateway'
 
 // ── Reusable Utilities ──
 const monthKeyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
@@ -56,7 +56,11 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
   const [copiedBankField, setCopiedBankField] = useState('')
   const [showDirectBankCard, setShowDirectBankCard] = useState(false)
   const [gatewayEnabled, setGatewayEnabled] = useState(appSettings.payment_gateway_enabled === 'true')
+  const [gatewayProvider, setGatewayProvider] = useState(appSettings.payment_gateway_provider || 'youpi')
   const [gatewayKeyId, setGatewayKeyId] = useState(appSettings.razorpay_key_id || '')
+  const [youpiUrl, setYoupiUrl] = useState(appSettings.youpi_pg_url || import.meta.env?.VITE_YOUPI_PG_URL || 'http://localhost:7000')
+  const [youpiMerchantId, setYoupiMerchantId] = useState(appSettings.youpi_merchant_id || import.meta.env?.VITE_YOUPI_MERCHANT_ID || '')
+  const [youpiApiKey, setYoupiApiKey] = useState(appSettings.youpi_pg_api_key || import.meta.env?.VITE_YOUPI_PG_API_KEY || '')
   const [processingGateway, setProcessingGateway] = useState(false)
   const [defaultDue, setDefaultDue] = useState(Number(appSettings.default_payment_due || 1500))
   const [paymentTitle, setPaymentTitle] = useState(appSettings.payment_title || 'Monthly Thali Contribution')
@@ -131,7 +135,11 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
     if (appSettings.bank_ifsc) setBankIfsc(appSettings.bank_ifsc)
     if (appSettings.bank_holder) setBankHolder(appSettings.bank_holder)
     if (appSettings.payment_gateway_enabled !== undefined) setGatewayEnabled(appSettings.payment_gateway_enabled === 'true')
+    if (appSettings.payment_gateway_provider) setGatewayProvider(appSettings.payment_gateway_provider)
     if (appSettings.razorpay_key_id) setGatewayKeyId(appSettings.razorpay_key_id)
+    if (appSettings.youpi_pg_url) setYoupiUrl(appSettings.youpi_pg_url)
+    if (appSettings.youpi_merchant_id !== undefined) setYoupiMerchantId(appSettings.youpi_merchant_id || '')
+    if (appSettings.youpi_pg_api_key) setYoupiApiKey(appSettings.youpi_pg_api_key)
     if (appSettings.default_payment_due) {
       const due = Number(appSettings.default_payment_due)
       setDefaultDue(due)
@@ -557,60 +565,96 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
     }
   }
 
-  // ── Official RBI-Certified Payment Gateway Handler (Zero Risk Warning on GPay) ──
+  // ── UPI Payment Gateway Handler (`YouPI-PG` V2 or Razorpay) ──
   const handlePayWithGateway = async () => {
-    if (!gatewayKeyId) {
+    const useYoupi = gatewayProvider === 'youpi' || (!gatewayKeyId && Boolean(youpiUrl))
+    if (useYoupi && !youpiUrl) {
+      toast.error('YouPI-PG URL is not configured. Please use Direct UPI below.')
+      return
+    }
+    if (!useYoupi && !gatewayKeyId) {
       toast.error('Payment Gateway Key ID is not configured. Please use Direct UPI below.')
       return
     }
     setProcessingGateway(true)
     try {
-      await openRazorpayCheckout({
-        keyId: gatewayKeyId,
-        amount: activePayAmount,
-        currency: 'INR',
-        name: payeeName || 'Al-Mawaid',
-        description: `${paymentTitle} - ${userProfile?.name || 'Member'}`,
-        user: {
-          name: userProfile?.name || user?.email?.split('@')[0] || 'Member',
-          email: userProfile?.email || user?.email || '',
-          phone: userProfile?.phone || '6375250267',
-          thali_number: userProfile?.thali_number || '',
-          id: user?.id
-        },
-        onSuccess: async (response) => {
-          toast.success('🎉 Payment successful! Creating verified receipt...')
-          try {
-            const payload = {
-              user_id: user.id,
-              user_name: userProfile?.name || user?.email?.split('@')[0] || 'Member',
-              user_email: userProfile?.email || user?.email || '',
-              thali_number: userProfile?.thali_number ? String(userProfile.thali_number) : '',
-              amount: activePayAmount,
-              currency: 'INR',
-              status: 'verified', // Gateway payments are verified automatically!
-              transaction_ref: response.razorpay_payment_id || `RZP_${Date.now()}`,
-              upi_id: configuredUpiId,
-              payee_name: payeeName,
-              payment_method: 'Gateway (Google Pay / UPI)',
-              note: `${paymentTitle} - Razorpay: ${response.razorpay_payment_id || 'Success'}`,
-              created_at: new Date().toISOString()
-            }
-            const { data, error } = await supabase.from('user_payments').insert([payload]).select().single()
-            if (!error && data) {
-              setMyPayments(prev => [data, ...prev])
-              toast.success('Receipt created! Contribution settled for this month. ✅')
-            }
-          } catch (e) {
-            console.error('Record gateway payment error:', e)
+      const recordVerifiedPayment = async (refId, methodLabel, noteDetail) => {
+        toast.success('🎉 Payment successful! Creating verified receipt...')
+        try {
+          const payload = {
+            user_id: user.id,
+            user_name: userProfile?.name || user?.email?.split('@')[0] || 'Member',
+            user_email: userProfile?.email || user?.email || '',
+            thali_number: userProfile?.thali_number ? String(userProfile.thali_number) : '',
+            amount: activePayAmount,
+            currency: 'INR',
+            status: 'verified',
+            transaction_ref: refId,
+            upi_id: configuredUpiId,
+            payee_name: payeeName,
+            payment_method: methodLabel,
+            note: `${paymentTitle} - ${noteDetail}`,
+            created_at: new Date().toISOString()
           }
-        },
-        onFailure: (err) => {
-          if (!err?.dismissed) {
-            toast.error(err?.message || 'Payment could not be completed via gateway.')
+          const { data, error } = await supabase.from('user_payments').insert([payload]).select().single()
+          if (!error && data) {
+            setMyPayments(prev => [data, ...prev])
+            toast.success('Receipt created! Contribution settled for this month. ✅')
           }
+        } catch (e) {
+          console.error('Record gateway payment error:', e)
         }
-      })
+      }
+
+      if (useYoupi) {
+        await openYoupiCheckout({
+          gatewayUrl: youpiUrl,
+          merchantId: youpiMerchantId,
+          apiKey: youpiApiKey,
+          amount: activePayAmount,
+          description: `${paymentTitle} - ${userProfile?.name || 'Member'}`,
+          user: {
+            name: userProfile?.name || user?.email?.split('@')[0] || 'Member',
+            email: userProfile?.email || user?.email || '',
+            phone: userProfile?.phone || '6375250267',
+            thali_number: userProfile?.thali_number || '',
+            id: user?.id
+          },
+          onSuccess: async (response) => {
+            const ref = response.youpi_payment_id || response.order_id || `YPI_${Date.now()}`
+            await recordVerifiedPayment(ref, 'UPI PG (YouPI-PG)', `YouPI-PG: ${ref}`)
+          },
+          onFailure: (err) => {
+            if (!err?.dismissed) {
+              toast.error(err?.message || 'Payment could not be completed via YouPI-PG.')
+            }
+          }
+        })
+      } else {
+        await openRazorpayCheckout({
+          keyId: gatewayKeyId,
+          amount: activePayAmount,
+          currency: 'INR',
+          name: payeeName || 'Al-Mawaid',
+          description: `${paymentTitle} - ${userProfile?.name || 'Member'}`,
+          user: {
+            name: userProfile?.name || user?.email?.split('@')[0] || 'Member',
+            email: userProfile?.email || user?.email || '',
+            phone: userProfile?.phone || '6375250267',
+            thali_number: userProfile?.thali_number || '',
+            id: user?.id
+          },
+          onSuccess: async (response) => {
+            const ref = response.razorpay_payment_id || `RZP_${Date.now()}`
+            await recordVerifiedPayment(ref, 'Gateway (Google Pay / UPI)', `Razorpay: ${ref}`)
+          },
+          onFailure: (err) => {
+            if (!err?.dismissed) {
+              toast.error(err?.message || 'Payment could not be completed via gateway.')
+            }
+          }
+        })
+      }
     } catch (err) {
       console.error('Gateway checkout error:', err)
       toast.error(err?.message || 'Could not launch payment gateway. You can use Direct UPI below.')
@@ -1302,7 +1346,11 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
         { key: 'bank_ifsc', value: (bankIfsc || '').trim() },
         { key: 'bank_holder', value: (bankHolder || '').trim() },
         { key: 'payment_gateway_enabled', value: String(gatewayEnabled) },
+        { key: 'payment_gateway_provider', value: gatewayProvider || 'youpi' },
         { key: 'razorpay_key_id', value: (gatewayKeyId || '').trim() },
+        { key: 'youpi_pg_url', value: (youpiUrl || '').trim() },
+        { key: 'youpi_merchant_id', value: (youpiMerchantId || '').trim() },
+        { key: 'youpi_pg_api_key', value: (youpiApiKey || '').trim() },
         { key: 'default_payment_due', value: String(defaultDue) },
         { key: 'payment_title', value: paymentTitle.trim() },
         { key: 'payment_enabled', value: String(isPaymentActive) }
@@ -2376,8 +2424,8 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
               </div>
             ) : null}
 
-            {/* ── Official RBI-Certified Payment Gateway (Google Pay Verified • 0 Warnings) ── */}
-            {gatewayEnabled && gatewayKeyId ? (
+            {/* ── UPI Payment Gateway (YouPI-PG / Razorpay) ── */}
+            {gatewayEnabled && ((gatewayProvider === 'youpi' && youpiUrl) || gatewayKeyId) ? (
               <div style={{ marginBottom: 14 }}>
                 <button
                   type="button"
@@ -3286,7 +3334,7 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
               <div style={{ borderTop: `1px dashed ${t.border}`, paddingTop: 10, marginTop: 4 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                   <span style={{ fontSize: 12, fontWeight: 800, color: '#34d399', display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <ShieldCheck size={14} /> Payment Gateway (Razorpay 0% Setup)
+                    <ShieldCheck size={14} /> UPI Payment Gateway (youpi-pg / Razorpay)
                   </span>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 11.5, fontWeight: 700, color: gatewayEnabled ? '#34d399' : t.textSub }}>
                     <input
@@ -3300,20 +3348,73 @@ export default function PaymentsPage({ onBack, appSettings = {} }) {
                 </div>
 
                 {gatewayEnabled && (
-                  <div>
-                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: t.textSub, marginBottom: 3 }}>
-                      Razorpay Key ID (rzp_live_... or rzp_test_...)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. rzp_live_xxxxxxxxxxxxxx"
-                      value={gatewayKeyId}
-                      onChange={(e) => setGatewayKeyId(e.target.value.trim())}
-                      style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12, fontFamily: 'monospace', outline: 'none' }}
-                    />
-                    <div style={{ fontSize: 10.5, color: t.textSub, marginTop: 4, lineHeight: 1.4 }}>
-                      💡 Enables certified Google Pay / UPI checkout with <strong>0 security warnings</strong> and automatic payment verification. Free setup at razorpay.com with ₹0 annual maintenance.
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: t.textSub, marginBottom: 3 }}>
+                        Gateway Provider
+                      </label>
+                      <select
+                        value={gatewayProvider}
+                        onChange={(e) => setGatewayProvider(e.target.value)}
+                        style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12, outline: 'none' }}
+                      >
+                        <option value="youpi">youpi-pg (UPI Payment Gateway)</option>
+                        <option value="razorpay">Razorpay Checkout</option>
+                      </select>
                     </div>
+                    {gatewayProvider === 'youpi' ? (
+                      <>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: t.textSub, marginBottom: 3 }}>
+                            YouPI-PG Portal / API URL
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="http://localhost:7000"
+                            value={youpiUrl}
+                            onChange={(e) => setYoupiUrl(e.target.value.trim())}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12, fontFamily: 'monospace', outline: 'none' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: t.textSub, marginBottom: 3 }}>
+                            YouPI Merchant ID (optional X-Merchant-Id)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="00000000-0000-0000-0000-000000000001"
+                            value={youpiMerchantId}
+                            onChange={(e) => setYoupiMerchantId(e.target.value.trim())}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12, fontFamily: 'monospace', outline: 'none' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: t.textSub, marginBottom: 3 }}>
+                            YouPI API Key (optional)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Leave blank if using YouPI Checkout Portal proxy"
+                            value={youpiApiKey}
+                            onChange={(e) => setYoupiApiKey(e.target.value.trim())}
+                            style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12, fontFamily: 'monospace', outline: 'none' }}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <div>
+                        <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: t.textSub, marginBottom: 3 }}>
+                          Razorpay Key ID (rzp_live_... or rzp_test_...)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. rzp_live_xxxxxxxxxxxxxx"
+                          value={gatewayKeyId}
+                          onChange={(e) => setGatewayKeyId(e.target.value.trim())}
+                          style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, border: `1px solid ${t.border}`, background: t.inputBg, color: t.text, fontSize: 12, fontFamily: 'monospace', outline: 'none' }}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

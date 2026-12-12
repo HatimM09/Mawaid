@@ -114,3 +114,181 @@ export async function openRazorpayCheckout({
     }
   })
 }
+
+/**
+ * Creates a payment session on the official YouPI-PG V2 gateway
+ * (https://github.com/youpi-pg/YouPI-PG — POST /api/v1/payments).
+ */
+export async function createYoupiPayment({
+  gatewayUrl = 'http://localhost:7000',
+  merchantId,
+  apiKey,
+  orderId,
+  amount,
+  method = 'MANUAL_UPI',
+  description = 'Monthly Thali Contribution',
+  returnUrl,
+  user = {}
+}) {
+  if (!gatewayUrl) throw new Error('YouPI-PG Gateway URL is not configured.')
+
+  const baseUrl = String(gatewayUrl).replace(/\/$/, '')
+  const formattedAmount = Math.max(1, Number(amount)).toFixed(2)
+  const resolvedOrderId =
+    orderId || `MAWAID-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Idempotency-Key': `idem_${resolvedOrderId}`
+  }
+  if (merchantId) headers['X-Merchant-Id'] = String(merchantId).trim()
+  if (apiKey) headers['X-Merchant-Key'] = String(apiKey).trim()
+
+  const customer = {}
+  if (user?.name) customer.name = String(user.name).slice(0, 100)
+  if (user?.email) customer.email = String(user.email)
+  if (user?.phone) customer.phoneNumber = String(user.phone).slice(0, 20)
+
+  const res = await fetch(`${baseUrl}/api/v1/payments`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      orderId: resolvedOrderId,
+      amount: formattedAmount,
+      currency: 'INR',
+      ...(method ? { method } : {}),
+      ...(Object.keys(customer).length > 0 ? { customer } : {}),
+      description: String(description).slice(0, 120),
+      ...(returnUrl ? { returnUrl } : {}),
+      metadata: {
+        thali_number: String(user?.thali_number || ''),
+        user_id: String(user?.user_id || user?.id || '')
+      }
+    })
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data?.error?.message || data?.message || `YouPI-PG error (${res.status})`)
+  }
+  return data
+}
+
+/**
+ * Launches the YouPI-PG V2 hosted checkout in a popup window and polls
+ * `GET /api/v1/payments/{id}` until SUCCESS / FAILED / EXPIRED / CANCELLED.
+ */
+export async function openYoupiCheckout({
+  gatewayUrl = 'http://localhost:7000',
+  merchantId,
+  apiKey,
+  amount,
+  description = 'Monthly Thali Contribution',
+  orderId,
+  returnUrl,
+  user = {},
+  pollIntervalMs = 2000,
+  onSuccess,
+  onFailure
+}) {
+  const baseUrl = String(gatewayUrl || 'http://localhost:7000').replace(/\/$/, '')
+  const session = await createYoupiPayment({
+    gatewayUrl: baseUrl,
+    merchantId,
+    apiKey,
+    orderId,
+    amount,
+    description,
+    returnUrl,
+    user
+  })
+
+  const paymentId = session.paymentId || session.id
+  const checkoutUrl = session.checkoutUrl || `${baseUrl}/checkout/${paymentId}`
+  const popup =
+    typeof window !== 'undefined'
+      ? window.open(checkoutUrl, 'youpi_pg_checkout', 'width=460,height=720,noopener=no')
+      : null
+
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const startTime = Date.now()
+    const maxWaitMs = 15 * 60 * 1000
+
+    const finishSuccess = (statusData) => {
+      if (settled) return
+      settled = true
+      clearInterval(timer)
+      try { popup?.close?.() } catch { /* ignore */ }
+      const result = {
+        youpi_payment_id: statusData.paymentId || paymentId,
+        order_id: statusData.orderId || session.orderId,
+        verification_level: statusData.verificationLevel ?? null,
+        method: statusData.method || 'UPI',
+        payment: statusData
+      }
+      if (onSuccess) onSuccess(result)
+      resolve(result)
+    }
+
+    const finishFailure = (err, shouldReject = false) => {
+      if (settled) return
+      settled = true
+      clearInterval(timer)
+      if (onFailure) onFailure(err)
+      if (shouldReject) reject(err)
+      else resolve(err)
+    }
+
+    const checkStatus = async () => {
+      try {
+        const res = await fetch(`${baseUrl}/api/v1/payments/${encodeURIComponent(paymentId)}`)
+        if (!res.ok) return null
+        return await res.json()
+      } catch {
+        return null
+      }
+    }
+
+    const cancelSession = async () => {
+      try {
+        await fetch(`${baseUrl}/api/v1/checkout/${encodeURIComponent(paymentId)}/cancel`, {
+          method: 'POST'
+        })
+      } catch { /* best-effort slot release */ }
+    }
+
+    const timer = setInterval(async () => {
+      if (settled) return
+
+      const statusData = await checkStatus()
+      const status = statusData?.status
+      if (status === 'SUCCESS' || status === 'SUCCEEDED') {
+        finishSuccess(statusData)
+        return
+      }
+      if (status === 'FAILED' || status === 'EXPIRED' || status === 'CANCELLED') {
+        finishFailure(
+          { message: `Payment ${status.toLowerCase()}.`, status },
+          true
+        )
+        return
+      }
+
+      if (popup && popup.closed) {
+        const finalCheck = await checkStatus()
+        if (finalCheck?.status === 'SUCCESS' || finalCheck?.status === 'SUCCEEDED') {
+          finishSuccess(finalCheck)
+        } else {
+          void cancelSession()
+          finishFailure({ dismissed: true, message: 'Payment window closed.' }, false)
+        }
+        return
+      }
+
+      if (Date.now() - startTime > maxWaitMs) {
+        finishFailure({ message: 'Payment timed out.' }, true)
+      }
+    }, pollIntervalMs)
+  })
+}

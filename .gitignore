@@ -74,3 +74,4 @@ android/fastlane/*.json
 
 .vercel
 .env*
+YouPI-PG/
