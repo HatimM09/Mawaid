@@ -1389,7 +1389,7 @@ export default function SettingsPage() {
                               idx,
                               percent: dishVal.trim() ? 100 : 0,
                               picked: Boolean(dishVal.trim()),
-                              fillColorKey: mode === 'count' ? 25 : 100,
+                              fillColorKey: mode === 'count' ? 'count' : 'percentage',
                             }
                           })}
                           renderDishContent={(_, idx) => {
@@ -1399,10 +1399,11 @@ export default function SettingsPage() {
                             return (
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <div style={{
-                                  width: 22, height: 22, borderRadius: 6, flexShrink: 0,
-                                  background: 'rgba(197,160,89,0.22)', border: '1px solid rgba(197,160,89,0.5)',
+                                  width: 24, height: 24, borderRadius: 6, flexShrink: 0,
+                                  background: 'rgba(10, 13, 20, 0.72)', border: '1px solid rgba(197, 160, 89, 0.55)',
                                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                  fontSize: 10, fontWeight: 900, color: '#f3db8c',
+                                  fontSize: 10.5, fontWeight: 900, color: '#f3db8c',
+                                  fontVariantNumeric: 'tabular-nums',
                                 }}>{idx + 1}</div>
                                 <input
                                   type="text"
@@ -1413,34 +1414,36 @@ export default function SettingsPage() {
                                   style={{
                                     flex: 1, minWidth: 0, boxSizing: 'border-box',
                                     padding: '8px 10px', borderRadius: 8,
-                                    background: isEmpty ? 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.45)',
-                                    border: `1px solid ${isEmpty ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.28)'}`,
-                                    color: '#FFFFFF', fontSize: 13.5, fontWeight: 700,
+                                    background: isEmpty ? 'rgba(10, 13, 20, 0.58)' : 'rgba(10, 13, 20, 0.72)',
+                                    border: `1px solid ${isEmpty ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.30)'}`,
+                                    color: '#F8FAFC', fontSize: 13.5, fontWeight: 700,
                                     outline: 'none', fontFamily: 'inherit',
+                                    textShadow: '0 1px 2px rgba(0,0,0,0.6)',
                                     transition: 'border-color 0.2s, background 0.2s',
                                   }}
                                   onFocus={e => {
-                                    e.currentTarget.style.borderColor = '#f3db8c'
-                                    e.currentTarget.style.background = 'rgba(0,0,0,0.6)'
+                                    e.currentTarget.style.borderColor = '#c5a059'
+                                    e.currentTarget.style.background = 'rgba(10, 13, 20, 0.88)'
                                   }}
                                   onBlur={e => {
-                                    e.currentTarget.style.borderColor = isEmpty ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.28)'
-                                    e.currentTarget.style.background = isEmpty ? 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.45)'
+                                    e.currentTarget.style.borderColor = isEmpty ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.30)'
+                                    e.currentTarget.style.background = isEmpty ? 'rgba(10, 13, 20, 0.58)' : 'rgba(10, 13, 20, 0.72)'
                                   }}
                                 />
                                 <button
                                   type="button"
                                   onClick={() => toggleInputType(day, meal, idx)}
-                                  title={`Input type: ${mode}`}
+                                  title={`Input type: ${mode === 'count' ? 'Count (123)' : 'Percentage (%)'} — click to switch`}
                                   style={{
-                                    width: 32, height: 32, borderRadius: 7, flexShrink: 0,
-                                    background: 'rgba(0,0,0,0.48)',
-                                    border: `1px solid ${mode === 'count' ? 'rgba(243,219,140,0.5)' : 'rgba(110,231,183,0.5)'}`,
-                                    color: mode === 'count' ? '#f3db8c' : '#6ee7b7',
-                                    fontSize: 10, fontWeight: 900, cursor: 'pointer',
+                                    minWidth: 36, height: 32, borderRadius: 8, flexShrink: 0,
+                                    background: mode === 'count' ? 'rgba(79, 70, 229, 0.36)' : 'rgba(13, 148, 136, 0.36)',
+                                    border: `1.5px solid ${mode === 'count' ? '#818cf8' : '#2dd4bf'}`,
+                                    color: mode === 'count' ? '#e0e7ff' : '#ccfbf1',
+                                    boxShadow: mode === 'count' ? '0 2px 8px rgba(79, 70, 229, 0.35)' : '0 2px 8px rgba(13, 148, 136, 0.35)',
+                                    fontSize: 10.5, fontWeight: 900, cursor: 'pointer',
                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    fontFamily: 'inherit', lineHeight: 1, padding: 0,
-                                    transition: 'all 0.2s',
+                                    fontFamily: 'inherit', lineHeight: 1, padding: '0 6px',
+                                    transition: 'all 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
                                   }}
                                 >
                                   {mode === 'count' ? '123' : '%'}
@@ -1450,7 +1453,7 @@ export default function SettingsPage() {
                                   onClick={() => removeDish(day, meal, idx)}
                                   style={{
                                     width: 30, height: 30, borderRadius: 8, flexShrink: 0,
-                                    background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(239,68,68,0.35)', cursor: 'pointer',
+                                    background: 'rgba(10, 13, 20, 0.72)', border: '1px solid rgba(239,68,68,0.45)', cursor: 'pointer',
                                     color: '#fca5a5', fontSize: 16, fontWeight: 700, lineHeight: 1,
                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                                     transition: 'opacity 0.2s', fontFamily: 'inherit',

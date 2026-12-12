@@ -1,11 +1,13 @@
 import React, { useId } from 'react'
 
 const PCT_PALETTE = {
-  0:   { base: '#ef4444', light: '#fca5a5', dark: '#7f1d1d' },
-  25:  { base: '#f59e0b', light: '#fde68a', dark: '#78350f' },
-  50:  { base: '#3b82f6', light: '#93c5fd', dark: '#1e3a8a' },
-  75:  { base: '#22d3ee', light: '#a5f3fc', dark: '#164e63' },
-  100: { base: '#10b981', light: '#6ee7b7', dark: '#064e3b' },
+  0:          { base: '#dc2626', light: '#f87171', dark: '#450a0a' },
+  25:         { base: '#d97706', light: '#fbbf24', dark: '#451a03' },
+  50:         { base: '#2563eb', light: '#60a5fa', dark: '#172554' },
+  75:         { base: '#0891b2', light: '#22d3ee', dark: '#083344' },
+  100:        { base: '#059669', light: '#34d399', dark: '#022c22' },
+  count:      { base: '#4f46e5', light: '#818cf8', dark: '#1e1b4b' },
+  percentage: { base: '#0d9488', light: '#2dd4bf', dark: '#042f2e' },
 }
 
 export const TIFFIN_3D_START_WEEK = '2026-12-07'
@@ -26,10 +28,12 @@ export const is3DTiffinEnabledForWeek = (weekId) => {
 }
 
 export const getTiffinPalette = (pct) => {
-  if (pct <= 0) return PCT_PALETTE[0]
-  if (pct <= 25) return PCT_PALETTE[25]
-  if (pct <= 50) return PCT_PALETTE[50]
-  if (pct <= 75) return PCT_PALETTE[75]
+  if (typeof pct === 'string' && PCT_PALETTE[pct]) return PCT_PALETTE[pct]
+  const n = Number(pct)
+  if (n <= 0) return PCT_PALETTE[0]
+  if (n <= 25) return PCT_PALETTE[25]
+  if (n <= 50) return PCT_PALETTE[50]
+  if (n <= 75) return PCT_PALETTE[75]
   return PCT_PALETTE[100]
 }
 
@@ -56,18 +60,19 @@ export default function ThaliTiffin3D({
       >
         <defs>
           <linearGradient id={`${uid}-brassCyl`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#5c4308" />
-            <stop offset="18%" stopColor="#a98324" />
-            <stop offset="36%" stopColor="#f5de8a" />
-            <stop offset="52%" stopColor="#c5a059" />
-            <stop offset="82%" stopColor="#846312" />
-            <stop offset="100%" stopColor="#4a3505" />
+            <stop offset="0%" stopColor="#1c202c" />
+            <stop offset="16%" stopColor="#464d5e" />
+            <stop offset="34%" stopColor="#c5a059" />
+            <stop offset="50%" stopColor="#e8d5a3" />
+            <stop offset="68%" stopColor="#a9863e" />
+            <stop offset="86%" stopColor="#3b4152" />
+            <stop offset="100%" stopColor="#161a24" />
           </linearGradient>
           <linearGradient id={`${uid}-brassVert`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#f7e49c" />
-            <stop offset="35%" stopColor="#c5a059" />
-            <stop offset="78%" stopColor="#8a6818" />
-            <stop offset="100%" stopColor="#4f3907" />
+            <stop offset="0%" stopColor="#e8d5a3" />
+            <stop offset="28%" stopColor="#c5a059" />
+            <stop offset="68%" stopColor="#524a38" />
+            <stop offset="100%" stopColor="#1b1f2a" />
           </linearGradient>
           <filter id={`${uid}-shadow`} x="-20%" y="-20%" width="140%" height="140%">
             <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#000000" floodOpacity="0.45" />
@@ -125,15 +130,15 @@ export default function ThaliTiffin3D({
           background: 'linear-gradient(90deg, rgba(197,160,89,0.10), rgba(17,22,34,0.04) 15%, rgba(17,22,34,0.04) 85%, rgba(197,160,89,0.10))',
         }}
       >
-        {/* Left Brass Locking Bar */}
+        {/* Left Champagne-Titanium Locking Bar */}
         <div
           aria-hidden="true"
           style={{
             width: 6,
             flexShrink: 0,
             borderRadius: 4,
-            background: 'linear-gradient(90deg, #5c4308, #a98324 25%, #f5de8a 48%, #846312 85%, #4a3505)',
-            boxShadow: '2px 0 8px rgba(0,0,0,0.35)',
+            background: 'linear-gradient(90deg, #1c202c, #6e5a30 28%, #e8d5a3 50%, #524a38 82%, #161a24)',
+            boxShadow: '2px 0 8px rgba(0,0,0,0.45)',
             marginRight: 3,
           }}
         />
@@ -151,9 +156,9 @@ export default function ThaliTiffin3D({
                 style={{
                   position: 'relative',
                   borderRadius: 14,
-                  border: `2px solid ${isPicked ? `${pal.base}cc` : '#c5a059'}`,
-                  background: 'linear-gradient(90deg, #0d111a 0%, #171e2d 28%, #141a28 72%, #0a0e16 100%)',
-                  boxShadow: 'inset 0 6px 14px rgba(0,0,0,0.55), 0 4px 14px rgba(0,0,0,0.28)',
+                  border: `1.5px solid ${isPicked ? `${pal.light}99` : 'rgba(197,160,89,0.55)'}`,
+                  background: 'linear-gradient(90deg, #0a0d14 0%, #121722 30%, #111622 70%, #090c12 100%)',
+                  boxShadow: 'inset 0 6px 14px rgba(0,0,0,0.6), 0 4px 14px rgba(0,0,0,0.32)',
                   overflow: 'hidden',
                   transition: 'border-color 0.25s ease',
                 }}
@@ -167,8 +172,8 @@ export default function ThaliTiffin3D({
                     right: 0,
                     bottom: 0,
                     height: isPicked ? `${pct}%` : '0%',
-                    background: `linear-gradient(90deg, ${pal.dark} 0%, ${pal.base} 24%, ${pal.light} 44%, ${pal.base} 66%, ${pal.dark} 100%)`,
-                    opacity: 0.78,
+                    background: `linear-gradient(90deg, ${pal.dark} 0%, ${pal.base} 38%, ${pal.base} 62%, ${pal.dark} 100%)`,
+                    opacity: 0.62,
                     transition: 'height 0.5s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s ease',
                     pointerEvents: 'none',
                   }}
@@ -181,20 +186,29 @@ export default function ThaliTiffin3D({
                         top: 0,
                         left: 0,
                         right: 0,
-                        height: 4,
-                        background: `linear-gradient(180deg, rgba(255,255,255,0.55), ${pal.base})`,
+                        height: 3,
+                        background: `linear-gradient(180deg, ${pal.light}cc, ${pal.base})`,
                       }}
                     />
                   )}
                 </div>
 
-                {/* Specular Glass/Metallic Sheen Overlay */}
+                {/* Readability Scrim & Specular Sheen Overlay */}
                 <div
                   aria-hidden="true"
                   style={{
                     position: 'absolute',
                     inset: 0,
-                    background: 'linear-gradient(90deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.02) 18%, rgba(255,255,255,0.14) 32%, transparent 48%, rgba(0,0,0,0.20) 100%)',
+                    background: 'linear-gradient(180deg, rgba(10,13,20,0.34) 0%, rgba(10,13,20,0.48) 100%)',
+                    pointerEvents: 'none',
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'linear-gradient(90deg, rgba(255,255,255,0.06) 0%, transparent 25%, rgba(255,255,255,0.07) 42%, transparent 65%, rgba(0,0,0,0.22) 100%)',
                     pointerEvents: 'none',
                   }}
                 />
@@ -219,15 +233,15 @@ export default function ThaliTiffin3D({
           })}
         </div>
 
-        {/* Right Brass Locking Bar */}
+        {/* Right Champagne-Titanium Locking Bar */}
         <div
           aria-hidden="true"
           style={{
             width: 6,
             flexShrink: 0,
             borderRadius: 4,
-            background: 'linear-gradient(90deg, #5c4308, #a98324 25%, #f5de8a 48%, #846312 85%, #4a3505)',
-            boxShadow: '-2px 0 8px rgba(0,0,0,0.35)',
+            background: 'linear-gradient(90deg, #1c202c, #6e5a30 28%, #e8d5a3 50%, #524a38 82%, #161a24)',
+            boxShadow: '-2px 0 8px rgba(0,0,0,0.45)',
             marginLeft: 3,
           }}
         />
@@ -241,12 +255,13 @@ export default function ThaliTiffin3D({
       >
         <defs>
           <linearGradient id={`${uid}-baseCyl`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#5c4308" />
-            <stop offset="18%" stopColor="#a98324" />
-            <stop offset="36%" stopColor="#f5de8a" />
-            <stop offset="52%" stopColor="#c5a059" />
-            <stop offset="82%" stopColor="#846312" />
-            <stop offset="100%" stopColor="#4a3505" />
+            <stop offset="0%" stopColor="#1c202c" />
+            <stop offset="16%" stopColor="#464d5e" />
+            <stop offset="34%" stopColor="#c5a059" />
+            <stop offset="50%" stopColor="#e8d5a3" />
+            <stop offset="68%" stopColor="#a9863e" />
+            <stop offset="86%" stopColor="#3b4152" />
+            <stop offset="100%" stopColor="#161a24" />
           </linearGradient>
           <radialGradient id={`${uid}-floor`} cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#000000" stopOpacity="0.45" />
