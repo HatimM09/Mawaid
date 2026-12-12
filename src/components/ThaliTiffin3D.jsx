@@ -156,11 +156,11 @@ export default function ThaliTiffin3D({
                 style={{
                   position: 'relative',
                   borderRadius: 14,
-                  border: `1.5px solid ${isPicked ? pal.border : '#d6c39c'}`,
-                  background: isPicked ? pal.bg : '#f9f5ec',
+                  border: '1.5px solid #c5a059',
+                  background: isPicked ? (pct === 0 ? pal.fill : pal.bg) : '#f9f5ec',
                   boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.06), 0 4px 12px rgba(0,0,0,0.12)',
                   overflow: 'hidden',
-                  transition: 'border-color 0.25s ease, background 0.25s ease',
+                  transition: 'background 0.25s ease',
                 }}
               >
                 {/* Live 3D Pastel Fill Rising from Bottom */}
@@ -172,7 +172,7 @@ export default function ThaliTiffin3D({
                     right: 0,
                     bottom: 0,
                     height: isPicked ? `${pct}%` : '0%',
-                    background: `linear-gradient(135deg, ${pal.fill} 0%, ${pal.bg} 100%)`,
+                    background: `linear-gradient(180deg, ${pal.fill} 0%, ${pal.light} 100%)`,
                     opacity: 0.92,
                     transition: 'height 0.5s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s ease',
                     pointerEvents: 'none',
