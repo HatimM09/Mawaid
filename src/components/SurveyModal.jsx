@@ -143,8 +143,8 @@ function DishRow({ dish, idx, mealType, value, onChange, T, appSettings, current
   const titleStyle = {
     fontSize: 14,
     fontWeight: 800,
-    color: insideTiffin ? '#FFFFFF' : '#3A2C14',
-    textShadow: insideTiffin ? '0 1px 4px rgba(0,0,0,0.8)' : 'none',
+    color: insideTiffin ? '#1e1b4b' : '#3A2C14',
+    textShadow: 'none',
     fontFamily: DISH_FONT,
     minWidth: 0,
     overflow: 'hidden',
@@ -186,7 +186,7 @@ function DishRow({ dish, idx, mealType, value, onChange, T, appSettings, current
     return (
       <div style={cardStyle}>
         {flash}
-        <div style={{ fontSize: 15, fontWeight: 800, color: insideTiffin ? '#FFFFFF' : '#3A2C14', textShadow: insideTiffin ? '0 1px 4px rgba(0,0,0,0.8)' : 'none', marginBottom: 10, fontFamily: DISH_FONT, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ fontSize: 15, fontWeight: 800, color: insideTiffin ? '#1e1b4b' : '#3A2C14', textShadow: 'none', marginBottom: 10, fontFamily: DISH_FONT, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span>🍛 {dish}</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {answered ? donePill : pendingPill}

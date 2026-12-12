@@ -204,15 +204,14 @@ export default function WeeklyMenuPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                       <span style={{
                         width: 22, height: 22, borderRadius: 6, flexShrink: 0,
-                        background: 'rgba(197,160,89,0.22)', border: '1px solid rgba(197,160,89,0.5)',
-                        color: '#f3db8c', fontSize: 12, fontWeight: 800,
+                        background: 'rgba(255,255,255,0.88)', border: `1px solid ${pal.border}`,
+                        color: pal.text, fontSize: 12, fontWeight: 800,
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                       }}>
                         {idx + 1}
                       </span>
                       <span style={{
-                        fontSize: 14.5, fontWeight: 800, color: '#FFFFFF',
-                        textShadow: '0 1px 4px rgba(0,0,0,0.8)',
+                        fontSize: 14.5, fontWeight: 800, color: pal.text,
                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       }}>
                         {d.name}
@@ -221,9 +220,9 @@ export default function WeeklyMenuPage() {
                     <span style={{
                       fontSize: 12, fontWeight: 800, flexShrink: 0,
                       padding: '4px 10px', borderRadius: 999,
-                      background: resp === null ? 'rgba(0,0,0,0.48)' : pal.base,
-                      color: resp === 75 ? '#042f2e' : '#FFFFFF',
-                      border: `1px solid ${resp === null ? 'rgba(197,160,89,0.5)' : pal.light}`,
+                      background: resp === null ? 'rgba(255,255,255,0.88)' : pal.base,
+                      color: resp === null ? pal.text : '#FFFFFF',
+                      border: `1px solid ${resp === null ? pal.border : pal.base}`,
                       fontFamily: "'DM Sans', sans-serif",
                     }}>
                       {respText}

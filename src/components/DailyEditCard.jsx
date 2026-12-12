@@ -622,7 +622,7 @@ export default function DailyEditCard({
                 }
                 return { name: dish, percent: Number(curVal) || 0, picked: curVal != null }
               })}
-              renderDishContent={(d, idx) => {
+              renderDishContent={(d, idx, pal) => {
                 const dish = d.name
                 const isCount = isCountInput(appSettings, mi.day, mi.meal, idx)
                 const isRoti = isRotiItem(dish)
@@ -636,9 +636,9 @@ export default function DailyEditCard({
                           width: 20,
                           height: 20,
                           borderRadius: 6,
-                          background: 'rgba(197,160,89,0.2)',
-                          border: '1px solid rgba(197,160,89,0.45)',
-                          color: '#f3db8c',
+                          background: 'rgba(255,255,255,0.88)',
+                          border: `1px solid ${pal.border}`,
+                          color: pal.text,
                           fontSize: 10,
                           fontWeight: 800,
                           display: 'flex',
@@ -651,8 +651,7 @@ export default function DailyEditCard({
                         <span style={{
                           fontSize: 13.5,
                           fontWeight: 800,
-                          color: '#FFFFFF',
-                          textShadow: '0 1px 4px rgba(0,0,0,0.8)',
+                          color: pal.text,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis'
@@ -665,9 +664,9 @@ export default function DailyEditCard({
                         fontWeight: 800,
                         padding: '2px 7px',
                         borderRadius: 999,
-                        background: 'rgba(0,0,0,0.45)',
-                        color: isRoti ? '#34d399' : isCount ? '#a5b4fc' : '#f3db8c',
-                        border: '1px solid rgba(255,255,255,0.14)',
+                        background: 'rgba(255,255,255,0.85)',
+                        color: pal.text,
+                        border: `1px solid ${pal.border}`,
                         textTransform: 'uppercase',
                         letterSpacing: '0.04em',
                         flexShrink: 0
@@ -692,9 +691,9 @@ export default function DailyEditCard({
                                 boxSizing: 'border-box',
                                 padding: '8px 10px',
                                 borderRadius: 9,
-                                border: `1.5px solid ${active ? (opt === 'yes' ? '#10b981' : '#ef4444') : 'rgba(255,255,255,0.18)'}`,
-                                background: active ? (opt === 'yes' ? '#10b981' : '#ef4444') : 'rgba(0,0,0,0.35)',
-                                color: active ? '#fff' : 'rgba(255,255,255,0.78)',
+                                border: `1.5px solid ${active ? (opt === 'yes' ? '#059669' : '#e11d48') : 'rgba(0,0,0,0.14)'}`,
+                                background: active ? (opt === 'yes' ? '#059669' : '#e11d48') : 'rgba(255,255,255,0.88)',
+                                color: active ? '#fff' : '#1f2937',
                                 fontSize: 12,
                                 fontWeight: 800,
                                 cursor: 'pointer',
@@ -715,9 +714,9 @@ export default function DailyEditCard({
                           style={{
                             padding: '7px 12px',
                             borderRadius: 9,
-                            border: `1.5px solid ${curVal === 'no' ? '#ef4444' : 'rgba(255,255,255,0.18)'}`,
-                            background: curVal === 'no' ? '#ef4444' : 'rgba(0,0,0,0.35)',
-                            color: curVal === 'no' ? '#fff' : 'rgba(255,255,255,0.78)',
+                            border: `1.5px solid ${curVal === 'no' ? '#e11d48' : 'rgba(0,0,0,0.14)'}`,
+                            background: curVal === 'no' ? '#e11d48' : 'rgba(255,255,255,0.88)',
+                            color: curVal === 'no' ? '#fff' : '#1f2937',
                             fontSize: 11.5,
                             fontWeight: 800,
                             cursor: 'pointer',
@@ -730,8 +729,8 @@ export default function DailyEditCard({
                           display: 'flex',
                           alignItems: 'center',
                           gap: 6,
-                          background: 'rgba(0,0,0,0.45)',
-                          border: `1.5px solid ${curVal && typeof curVal === 'object' && curVal.status === 'yes' ? '#10b981' : 'rgba(255,255,255,0.18)'}`,
+                          background: 'rgba(255,255,255,0.9)',
+                          border: `1.5px solid ${curVal && typeof curVal === 'object' && curVal.status === 'yes' ? '#059669' : 'rgba(0,0,0,0.14)'}`,
                           borderRadius: 9,
                           padding: '3px 6px',
                           marginLeft: 'auto'
@@ -745,13 +744,13 @@ export default function DailyEditCard({
                             }}
                             style={{
                               width: 26, height: 26, borderRadius: 6,
-                              background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff',
+                              background: 'rgba(0,0,0,0.08)', border: 'none', color: '#1f2937',
                               display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
                             }}
                           >
                             <Minus size={13} />
                           </button>
-                          <span style={{ fontSize: 12.5, fontWeight: 800, color: '#fff', minWidth: 26, textAlign: 'center' }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 800, color: '#1f2937', minWidth: 26, textAlign: 'center' }}>
                             {getCountNum(curVal)}
                           </span>
                           <button
@@ -769,7 +768,7 @@ export default function DailyEditCard({
                             })()}
                             style={{
                               width: 26, height: 26, borderRadius: 6,
-                              background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff',
+                              background: 'rgba(0,0,0,0.08)', border: 'none', color: '#1f2937',
                               opacity: (() => {
                                 const maxCount = getMaxCount(idx)
                                 const curNum = getCountNum(curVal)
@@ -812,9 +811,9 @@ export default function DailyEditCard({
                                 padding: '8px 1px',
                                 minHeight: 36,
                                 borderRadius: 9,
-                                border: `1.5px solid ${active ? color : 'rgba(255,255,255,0.18)'}`,
-                                background: active ? color : 'rgba(0,0,0,0.38)',
-                                color: active ? (pct === 75 ? '#042f2e' : '#fff') : 'rgba(255,255,255,0.82)',
+                                border: `1.5px solid ${active ? color : 'rgba(0,0,0,0.14)'}`,
+                                background: active ? color : 'rgba(255,255,255,0.88)',
+                                color: active ? '#ffffff' : '#1f2937',
                                 fontSize: 'clamp(10px, 2.8vw, 12px)',
                                 fontWeight: 800,
                                 cursor: 'pointer',

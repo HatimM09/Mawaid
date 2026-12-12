@@ -1392,17 +1392,17 @@ export default function SettingsPage() {
                               fillColorKey: mode === 'count' ? 'count' : 'percentage',
                             }
                           })}
-                          renderDishContent={(_, idx) => {
+                          renderDishContent={(_, idx, pal) => {
                             const dishVal = dishes[idx] || ''
                             const isEmpty = !dishVal.trim()
                             const mode = getInputType(day, meal, idx)
                             return (
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <div style={{
-                                  width: 24, height: 24, borderRadius: 6, flexShrink: 0,
-                                  background: 'rgba(10, 13, 20, 0.72)', border: '1px solid rgba(197, 160, 89, 0.55)',
+                                  width: 24, height: 24, borderRadius: 7, flexShrink: 0,
+                                  background: 'rgba(255, 255, 255, 0.88)', border: `1px solid ${pal.border}`,
                                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                  fontSize: 10.5, fontWeight: 900, color: '#f3db8c',
+                                  fontSize: 11, fontWeight: 900, color: pal.text,
                                   fontVariantNumeric: 'tabular-nums',
                                 }}>{idx + 1}</div>
                                 <input
@@ -1414,20 +1414,19 @@ export default function SettingsPage() {
                                   style={{
                                     flex: 1, minWidth: 0, boxSizing: 'border-box',
                                     padding: '8px 10px', borderRadius: 8,
-                                    background: isEmpty ? 'rgba(10, 13, 20, 0.58)' : 'rgba(10, 13, 20, 0.72)',
-                                    border: `1px solid ${isEmpty ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.30)'}`,
-                                    color: '#F8FAFC', fontSize: 13.5, fontWeight: 700,
+                                    background: isEmpty ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.86)',
+                                    border: `1.5px solid ${isEmpty ? 'rgba(0,0,0,0.14)' : pal.border}`,
+                                    color: pal.text, fontSize: 13.5, fontWeight: 800,
                                     outline: 'none', fontFamily: 'inherit',
-                                    textShadow: '0 1px 2px rgba(0,0,0,0.6)',
                                     transition: 'border-color 0.2s, background 0.2s',
                                   }}
                                   onFocus={e => {
-                                    e.currentTarget.style.borderColor = '#c5a059'
-                                    e.currentTarget.style.background = 'rgba(10, 13, 20, 0.88)'
+                                    e.currentTarget.style.borderColor = pal.base
+                                    e.currentTarget.style.background = '#ffffff'
                                   }}
                                   onBlur={e => {
-                                    e.currentTarget.style.borderColor = isEmpty ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.30)'
-                                    e.currentTarget.style.background = isEmpty ? 'rgba(10, 13, 20, 0.58)' : 'rgba(10, 13, 20, 0.72)'
+                                    e.currentTarget.style.borderColor = isEmpty ? 'rgba(0,0,0,0.14)' : pal.border
+                                    e.currentTarget.style.background = isEmpty ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.86)'
                                   }}
                                 />
                                 <button
@@ -1435,14 +1434,14 @@ export default function SettingsPage() {
                                   onClick={() => toggleInputType(day, meal, idx)}
                                   title={`Input type: ${mode === 'count' ? 'Count (123)' : 'Percentage (%)'} — click to switch`}
                                   style={{
-                                    minWidth: 36, height: 32, borderRadius: 8, flexShrink: 0,
-                                    background: mode === 'count' ? 'rgba(79, 70, 229, 0.36)' : 'rgba(13, 148, 136, 0.36)',
-                                    border: `1.5px solid ${mode === 'count' ? '#818cf8' : '#2dd4bf'}`,
-                                    color: mode === 'count' ? '#e0e7ff' : '#ccfbf1',
-                                    boxShadow: mode === 'count' ? '0 2px 8px rgba(79, 70, 229, 0.35)' : '0 2px 8px rgba(13, 148, 136, 0.35)',
-                                    fontSize: 10.5, fontWeight: 900, cursor: 'pointer',
+                                    minWidth: 38, height: 32, borderRadius: 8, flexShrink: 0,
+                                    background: pal.base,
+                                    border: 'none',
+                                    color: '#ffffff',
+                                    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.16)',
+                                    fontSize: 11, fontWeight: 900, cursor: 'pointer',
                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    fontFamily: 'inherit', lineHeight: 1, padding: '0 6px',
+                                    fontFamily: 'inherit', lineHeight: 1, padding: '0 7px',
                                     transition: 'all 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
                                   }}
                                 >
@@ -1453,8 +1452,8 @@ export default function SettingsPage() {
                                   onClick={() => removeDish(day, meal, idx)}
                                   style={{
                                     width: 30, height: 30, borderRadius: 8, flexShrink: 0,
-                                    background: 'rgba(10, 13, 20, 0.72)', border: '1px solid rgba(239,68,68,0.45)', cursor: 'pointer',
-                                    color: '#fca5a5', fontSize: 16, fontWeight: 700, lineHeight: 1,
+                                    background: 'rgba(255, 255, 255, 0.88)', border: '1px solid rgba(225, 29, 72, 0.40)', cursor: 'pointer',
+                                    color: '#be123c', fontSize: 16, fontWeight: 700, lineHeight: 1,
                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                                     transition: 'opacity 0.2s', fontFamily: 'inherit',
                                   }}

@@ -596,15 +596,14 @@ export default function SurveyPage({ appSettings = {} }) {
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                                     <span style={{
                                       width: 20, height: 20, borderRadius: 6, flexShrink: 0,
-                                      background: 'rgba(197,160,89,0.22)', border: '1px solid rgba(197,160,89,0.5)',
-                                      color: '#f3db8c', fontSize: 11, fontWeight: 800,
+                                      background: 'rgba(255,255,255,0.88)', border: `1px solid ${pal.border}`,
+                                      color: pal.text, fontSize: 11, fontWeight: 800,
                                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                                     }}>
                                       {idx + 1}
                                     </span>
                                     <span style={{
-                                      fontSize: 13.5, fontWeight: 800, color: '#FFFFFF',
-                                      textShadow: '0 1px 4px rgba(0,0,0,0.8)',
+                                      fontSize: 13.5, fontWeight: 800, color: pal.text,
                                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                                     }}>
                                       {d.name}
@@ -614,8 +613,8 @@ export default function SurveyPage({ appSettings = {} }) {
                                     fontSize: 11.5, fontWeight: 800, flexShrink: 0,
                                     padding: '3px 9px', borderRadius: 999,
                                     background: pal.base,
-                                    color: d.percent === 75 ? '#042f2e' : '#FFFFFF',
-                                    border: `1px solid ${pal.light}`,
+                                    color: '#FFFFFF',
+                                    border: `1px solid ${pal.base}`,
                                     fontFamily: "'DM Sans', sans-serif",
                                   }}>
                                     {d.displayVal}
